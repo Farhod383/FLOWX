@@ -183,9 +183,9 @@ export default function WarehousePage() {
   const load = async () => {
     const [p, o, m] = await Promise.all([
       supabase.from("products").select("*").is("instrument_id", null).order("name"),
-      // Tezlik: chiqim tanlovi uchun faqat ochiq zakazlar + oxirgi 60 kunda tugaganlar (butun tarix emas)
+      // Kirim/chiqim tanlovida faqat ochiq zakazlar (yangi va ishlab chiqarishdagi); tugagan va bekor qilinganlar ko'rinmaydi
       supabase.from("orders").select("id, order_number, product_name, status, client:clients(name)")
-        .or(`status.neq.completed,updated_at.gte.${new Date(Date.now() - 60 * 86400_000).toISOString()}`)
+        .not("status", "in", "(completed,cancelled)")
         .order("created_at", { ascending: false }),
       supabase.from("stock_movements").select("*, product:products(name, unit), order:orders(order_number, product_name), intake_session:intake_sessions(id, started_at, finished_at, supplier, created_by_name)").order("created_at", { ascending: false }).limit(200),
     ]);
@@ -1756,7 +1756,7 @@ export default function WarehousePage() {
           <DialogHeader><DialogTitle>{wt(t.common.edit)} — {editMov?.direction === "in" ? t.warehouse.in : t.warehouse.out}</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div><Label>{wt(t.warehouse.forOrder)}</Label>
-              <Input readOnly disabled value={(() => { const o = orders.find((x: any) => x.id === editMov?.order_id); return o ? `${o.order_number} — ${o.product_name}` : wt("Без заказа (общее)"); })()} />
+              <Input readOnly disabled value={(() => { const o = orders.find((x: any) => x.id === editMov?.order_id) ?? (editMov?.order_id ? editMov?.order : null); return o ? `${o.order_number} — ${o.product_name}` : wt("Без заказа (общее)"); })()} />
             </div>
             <div className="text-sm text-muted-foreground">{editMov?.product?.name} · {editMov && fmtDateTime(editMov.created_at)}</div>
             <div><Label>{wt(t.warehouse.qty)} *</Label><NumberInput step="any" value={emQty} onChange={e => setEmQty(e.target.value)} /></div>
