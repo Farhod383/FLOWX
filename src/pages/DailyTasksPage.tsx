@@ -19,6 +19,7 @@ import DailyTasksRating from "@/components/DailyTasksRating";
 import { fmtDate as fmtDateG, fmtDateTime24 } from "@/lib/format";
 import { currentUserName, displayUser } from "@/lib/userNames";
 import { isDailyTaskEligible, isDailyTaskOrderVisible } from "@/lib/dailyTaskEligibility";
+import { compareOrderNumbers, sortOrdersByNumber } from "@/lib/orderGroups";
 import { matchesEmployee, groupEmployees, SHIFTS, shiftLabel, type ShiftFilter } from "@/lib/dailyTaskShifts";
 import { createReloader } from "@/lib/realtimeReload";
 
@@ -109,6 +110,11 @@ export default function DailyTasksPage() {
     const o = orderMap[t.order_id];
     const hay = [empMap[t.employee_id]?.full_name, localize(empMap[t.employee_id]?.full_name), o?.order_number, o?.product_name, t.task_title, STATUS_LABEL[t.status]].filter(Boolean).join(" ");
     return matchesAcrossScripts(hay, q);
+  }).sort((a, b) => {
+    // Zakaz raqami bo'yicha (SEL0116, SEL0117, ...); zakazsiz topshiriqlar oxirida
+    const na = orderMap[a.order_id]?.order_number, nb = orderMap[b.order_id]?.order_number;
+    if (!na || !nb) return (na ? 0 : 1) - (nb ? 0 : 1);
+    return compareOrderNumbers(na, nb);
   });
 
   const st = filtered;
@@ -173,7 +179,7 @@ export default function DailyTasksPage() {
     setDetail(data as any); toast.success(msg); load();
   };
 
-  const orderOptions = orders.filter(isDailyTaskOrderVisible).map((o) => ({ value: o.id, label: `#${o.order_number} — ${o.product_name}` }));
+  const orderOptions = sortOrdersByNumber(orders.filter(isDailyTaskOrderVisible)).map((o) => ({ value: o.id, label: `#${o.order_number} — ${o.product_name}` }));
   const eligible = employees.filter((e) => isDailyTaskEligible(e) && !aliasIds.has(e.id)).map((e: any) => ({ ...e, work_shift: shiftOf(e) }));
   const departments = [...new Set(eligible.map((e) => e.department).filter(Boolean))].sort() as string[];
   const positionsFor = (d: string) => [...new Set(eligible.filter((e) => !d || e.department === d).map((e) => e.position).filter(Boolean))].sort() as string[];

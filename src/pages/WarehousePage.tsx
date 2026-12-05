@@ -1,4 +1,5 @@
 import { useWarehouseText, useWarehouseError } from "@/i18n/warehouseContext";
+import { sortOrdersByNumber } from "@/lib/orderGroups";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureOnline } from "@/components/OnlineGuard";
@@ -189,7 +190,7 @@ export default function WarehousePage() {
         .order("created_at", { ascending: false }),
       supabase.from("stock_movements").select("*, product:products(name, unit), order:orders(order_number, product_name), intake_session:intake_sessions(id, started_at, finished_at, supplier, created_by_name)").order("created_at", { ascending: false }).limit(200),
     ]);
-    setProducts((p.data ?? []).filter(p => !p.archived_at)); setArchivedProducts((p.data ?? []).filter(p => p.archived_at)); setOrders(o.data ?? []); setMovements(m.data ?? []);
+    setProducts((p.data ?? []).filter(p => !p.archived_at)); setArchivedProducts((p.data ?? []).filter(p => p.archived_at)); setOrders(sortOrdersByNumber((o.data ?? []) as any[])); setMovements(m.data ?? []);
     setHistoryReload(v => v + 1);
     const ids = Array.from(new Set((m.data ?? []).map((x: any) => x.created_by).filter(Boolean)));
     if (ids.length) {

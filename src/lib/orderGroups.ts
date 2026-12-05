@@ -6,12 +6,25 @@ export const ORDER_GROUPS: { key: OrderGroup; label: string }[] = [
   { key: "SEL", label: "Sel'nometalika" },
 ];
 
-/** Sort a SEL list: Jarayonda first, then Kutilmoqda, then Tugallangan; numeric suffix descending inside each status group. Source rows are not changed. */
-export function sortSelOrdersDescending<T extends { order_number: string; status?: string }>(orders: readonly T[]): T[] {
-  const numberOf = (order: T) => {
-    const match = /^SEL(\d+)$/i.exec(order.order_number);
-    return match ? Number(match[1]) : -1;
-  };
+/** Split an order number into prefix + numeric part: "SEL0012" → ["SEL", 12]. */
+function splitOrderNumber(n: string | null | undefined): [string, number] {
+  const m = /^([^\d]*)(\d+)/.exec(String(n ?? "").trim());
+  return m ? [m[1].toUpperCase(), Number(m[2])] : [String(n ?? "").toUpperCase(), Number.MAX_SAFE_INTEGER];
+}
+
+/** Compare order numbers by prefix, then numeric value ascending (SEL0009 < SEL0010 < SEL10000). */
+export function compareOrderNumbers(a: string | null | undefined, b: string | null | undefined): number {
+  const [pa, na] = splitOrderNumber(a); const [pb, nb] = splitOrderNumber(b);
+  return pa.localeCompare(pb) || na - nb || String(a ?? "").localeCompare(String(b ?? ""));
+}
+
+/** New array sorted by order number ascending; source is not changed. */
+export function sortOrdersByNumber<T extends { order_number: string }>(orders: readonly T[]): T[] {
+  return [...orders].sort((a, b) => compareOrderNumbers(a.order_number, b.order_number));
+}
+
+/** Sort a SEL list: Jarayonda first, then Kutilmoqda, then Tugallangan; number ascending inside each status group. Source rows are not changed. */
+export function sortSelOrders<T extends { order_number: string; status?: string }>(orders: readonly T[]): T[] {
   const statusRank = (order: T) => {
     switch (order.status) {
       case "in_progress": return 0;
@@ -20,7 +33,7 @@ export function sortSelOrdersDescending<T extends { order_number: string; status
       default: return 2;
     }
   };
-  return [...orders].sort((a, b) => statusRank(a) - statusRank(b) || numberOf(b) - numberOf(a));
+  return [...orders].sort((a, b) => statusRank(a) - statusRank(b) || compareOrderNumbers(a.order_number, b.order_number));
 }
 
 const clean = (s: string) => String(s ?? "").replace(/[’'ʼ`]/g, "").toLowerCase();

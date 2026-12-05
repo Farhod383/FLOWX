@@ -19,7 +19,7 @@ import { recalcOrdersBatch, sortOrdersByStatusAndDate } from "@/lib/orderStatus"
 import { fmtDate } from "@/lib/format";
 import { FileDown } from "lucide-react";
 import { CompletedOrdersReport } from "@/components/CompletedOrdersReport";
-import { ORDER_GROUPS, orderGroupOf, orderPdfLabel, orderNumberSearchText, sortSelOrdersDescending, type OrderGroup } from "@/lib/orderGroups";
+import { ORDER_GROUPS, orderGroupOf, orderPdfLabel, orderNumberSearchText, sortSelOrders, type OrderGroup } from "@/lib/orderGroups";
 import { EMPTY_FILTERS, matchOrderFilters, activeFilterCount, type OrderFilters } from "@/lib/orderFilters";
 import { OrderFiltersPanel } from "@/components/OrderFiltersPanel";
 import { ProductionSeqBadge } from "@/components/ProductionSeqControl";
@@ -251,7 +251,7 @@ export default function Orders() {
                 {!loading && (() => {
                   if (filter === "seq") return filtered; // tartib bo'yicha — guruhlarsiz
                   const isSel = (o: any) => orderGroupOf(o.product_name) === "SEL";
-                  const selRows = sortSelOrdersDescending(filtered.filter(isSel));
+                  const selRows = sortSelOrders(filtered.filter(isSel));
                   const out: any[] = [];
                   let groupInserted = false;
                   for (const o of filtered) {

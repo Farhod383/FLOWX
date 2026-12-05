@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { orderGroupOf, sortSelOrdersDescending, orderNumberSearchText } from "./orderGroups";
+import { orderGroupOf, sortSelOrders, sortOrdersByNumber, orderNumberSearchText } from "./orderGroups";
 
 describe("orderGroupOf", () => {
   it("Sel'nometalika", () => expect(orderGroupOf("FAW Tiger V Selnometalicheskiy Furgon ")).toBe("SEL"));
@@ -9,18 +9,20 @@ describe("orderGroupOf", () => {
 });
 
 describe("SEL list ordering", () => {
-  it("places SEL0091 through SEL0081 above SEL0001 in numeric descending order", () => {
-    const numbers = ["SEL0001", "SEL0081", "SEL0084", "SEL0082", "SEL0090", "SEL0083", "SEL0089", "SEL0085", "SEL0091", "SEL0088", "SEL0086", "SEL0087"];
+  it("sorts by number ascending", () => {
+    const numbers = ["SEL0091", "SEL0001", "SEL0084", "SEL0116", "SEL0090", "SEL0083"];
     const rows = numbers.map(order_number => ({ order_number }));
-    expect(sortSelOrdersDescending(rows).map(o => o.order_number)).toEqual([
-      "SEL0091", "SEL0090", "SEL0089", "SEL0088", "SEL0087", "SEL0086", "SEL0085", "SEL0084", "SEL0083", "SEL0082", "SEL0081", "SEL0001",
-    ]);
+    expect(sortSelOrders(rows).map(o => o.order_number)).toEqual(["SEL0001", "SEL0083", "SEL0084", "SEL0090", "SEL0091", "SEL0116"]);
     expect(rows.map(o => o.order_number)).toEqual(numbers);
   });
   it("uses numeric values rather than alphabetical order", () => {
-    expect(sortSelOrdersDescending([{ order_number: "SEL9999" }, { order_number: "SEL10000" }]).map(o => o.order_number)).toEqual(["SEL10000", "SEL9999"]);
+    expect(sortOrdersByNumber([{ order_number: "SEL10000" }, { order_number: "SEL9999" }]).map(o => o.order_number)).toEqual(["SEL9999", "SEL10000"]);
   });
-  it("groups by status Jarayonda → Kutilmoqda → Tugallangan, each descending by number", () => {
+  it("groups prefixes, then numbers", () => {
+    expect(sortOrdersByNumber([{ order_number: "SEL0002" }, { order_number: "KDM0010" }, { order_number: "KDM0002" }, { order_number: "SEL0001" }]).map(o => o.order_number))
+      .toEqual(["KDM0002", "KDM0010", "SEL0001", "SEL0002"]);
+  });
+  it("groups by status Jarayonda → Kutilmoqda → Tugallangan, each ascending by number", () => {
     const rows = [
       { order_number: "SEL0005", status: "completed" },
       { order_number: "SEL0003", status: "in_progress" },
@@ -29,8 +31,8 @@ describe("SEL list ordering", () => {
       { order_number: "SEL0007", status: "in_progress" },
       { order_number: "SEL0008", status: "pending" },
     ];
-    expect(sortSelOrdersDescending(rows).map(o => o.order_number)).toEqual([
-      "SEL0007", "SEL0003", "SEL0008", "SEL0004", "SEL0009", "SEL0005",
+    expect(sortSelOrders(rows).map(o => o.order_number)).toEqual([
+      "SEL0003", "SEL0007", "SEL0004", "SEL0008", "SEL0005", "SEL0009",
     ]);
   });
   it("retains the original number in searchable history", () => {
