@@ -130,23 +130,19 @@ export default function DailyTasksPage() {
   // Shu kunga (bekor qilinmagan) topshiriq berilgan xodim — o'sha kunga ikkinchi ish berilmaydi
   const dayBusy = useMemo(() => new Set(tasks.filter((t) => t.status !== "cancelled").map((t) => t.employee_id)), [tasks]);
   const isDayBusy = (id: string) => dayBusy.has(id);
-  const isHardBlocked = (id: string) => { if (isDayBusy(id)) return true; const b = openByEmp[id]; return !!b && b.task_date >= todayTashkent(); };
+  // Qulf: shu kunga ish berilgan YOKI yopilmagan (ochiq) topshirig'i bor — qaysi kun berilganidan qat'i nazar
+  const isHardBlocked = (id: string) => isDayBusy(id) || !!openByEmp[id];
   const dayWord = date === todayTashkent() ? "Bugun" : fmtDateG(date);
 
   const create = async () => {
     if (!form.employee_ids.length || !form.order_id || !form.task_title.trim()) { toast.error("Xodim, zakaz va topshiriqni to'ldiring"); return; }
     if (date > todayTashkent()) { toast.error("Kelajak sanaga topshiriq berib bo'lmaydi."); return; }
     const ids = form.employee_ids.filter((id) => !isHardBlocked(id));
-    if (!ids.length) { toast.error("Tanlangan xodimlarga shu kunga topshiriq berilgan yoki joriy topshirig'i yopilmagan."); return; }
+    if (!ids.length) { toast.error("Tanlangan xodimlar qulflangan: shu kunga ish berilgan yoki ochiq topshirig'i yopilmagan."); return; }
     setSaving(true);
     const o = orderMap[form.order_id];
     let ok = 0; let last: any = null;
     for (const id of ids) {
-      const stale = blockerOf(id);
-      if (stale) {
-        const { error: cErr } = await supabase.from("daily_tasks").update({ status: "closed" } as any).eq("id", stale.id);
-        if (cErr) { toast.error(`${localize(empMap[id]?.full_name)}: ${cErr.message}`); continue; }
-      }
       const { data, error } = await supabase.from("daily_tasks").insert({
         task_date: date, employee_id: id, order_id: form.order_id,
         task_title: form.task_title.trim(), description: form.description.trim() || null,
@@ -324,13 +320,14 @@ export default function DailyTasksPage() {
               <div className="max-h-56 overflow-y-auto border rounded-md mt-1 divide-y">
                 {formCandidates.length === 0 && <div className="p-3 text-sm text-muted-foreground">Xodim topilmadi</div>}
                 {formCandidates.map((e) => {
-                  const blocked = isHardBlocked(e.id); const checked = form.employee_ids.includes(e.id); const stale = !blocked && blockerOf(e.id);
+                  const blocked = isHardBlocked(e.id); const checked = form.employee_ids.includes(e.id); const open = blockerOf(e.id);
                   return (
                     <label key={e.id} className={`flex items-start gap-2 p-2 text-sm ${blocked ? "opacity-50" : "cursor-pointer hover:bg-muted/40"}`}>
                       <input type="checkbox" className="mt-1" disabled={blocked} checked={checked} onChange={() => setForm({ ...form, employee_ids: checked ? form.employee_ids.filter((x) => x !== e.id) : [...form.employee_ids, e.id] })} />
                       <span className="flex-1"><span className="font-medium">{localize(e.full_name)}</span>
-                        {isDayBusy(e.id) && <Badge variant="destructive" className="ml-2 gap-1 align-middle"><Lock className="h-3 w-3" />{dayWord} ish berilgan</Badge>}
-                        <span className="block text-xs text-muted-foreground">{[e.position, e.department, shiftLabel(e.work_shift), isDayBusy(e.id) ? null : blocked ? "ochiq topshiriq bor 🔒" : stale ? "eski topshiriq joriy foizi bilan yopiladi" : null].filter(Boolean).join(" · ")}</span></span>
+                        {isDayBusy(e.id) ? <Badge variant="destructive" className="ml-2 gap-1 align-middle"><Lock className="h-3 w-3" />{dayWord} ish berilgan</Badge>
+                          : open ? <Badge variant="destructive" className="ml-2 gap-1 align-middle"><Lock className="h-3 w-3" />Ochiq topshiriq ({fmtDateG(open.task_date)})</Badge> : null}
+                        <span className="block text-xs text-muted-foreground">{[e.position, e.department, shiftLabel(e.work_shift)].filter(Boolean).join(" · ")}</span></span>
                     </label>
                   );
                 })}
