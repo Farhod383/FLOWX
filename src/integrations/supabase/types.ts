@@ -4165,6 +4165,18 @@ export type Database = {
         }
         Returns: undefined
       }
+      get_employee_badges_for_print: {
+        Args: never
+        Returns: {
+          badge_code: string
+          department: string
+          full_name: string
+          hire_date: string
+          id: string
+          photo_url: string | null
+          position: string
+        }[]
+      }
       get_employee_badges: {
         Args: never
         Returns: {

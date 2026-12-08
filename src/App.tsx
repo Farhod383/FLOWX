@@ -22,6 +22,7 @@ import EditOrder from "./pages/EditOrder";
 import OrderDetail from "./pages/OrderDetail";
 import OrderReport from "./pages/OrderReport";
 import DailyTasksPage from "./pages/DailyTasksPage";
+import BadgesPage from "./pages/BadgesPage";
 import ProductionBoard from "./pages/ProductionBoard";
 import StageGroupsPage from "./pages/StageGroupsPage";
 import WarehousePage from "./pages/WarehousePage";
@@ -102,6 +103,7 @@ const App = () => (
                       <Route path="/chassis/reconcile" element={<ProtectedRoute roles={CHASSIS_ROLES.view}><ChassisReconcilePage /></ProtectedRoute>} />
                       <Route path="/chassis/specs" element={<ProtectedRoute roles={CHASSIS_ROLES.view}><ChassisSpecsPage /></ProtectedRoute>} />
                       <Route path="/chat" element={<ChatPage />} />
+                      <Route path="/badges" element={<BadgesPage />} />
                       <Route path="/nachalnik" element={<ProtectedRoute roles={["manager","admin"]}><NachalnikPage /></ProtectedRoute>} />
                       <Route path="/service" element={<ProtectedRoute roles={["manager","admin","accountant"]}><ServicePage /></ProtectedRoute>} />
                       <Route path="/face-id" element={<ProtectedRoute roles={["hr","admin"]}><FaceIdPage /></ProtectedRoute>} />
