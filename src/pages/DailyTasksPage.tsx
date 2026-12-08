@@ -127,13 +127,17 @@ export default function DailyTasksPage() {
   };
 
   const blockerOf = (id: string) => openByEmp[id];
-  const isHardBlocked = (id: string) => { const b = openByEmp[id]; return !!b && b.task_date >= todayTashkent(); };
+  // Shu kunga (bekor qilinmagan) topshiriq berilgan xodim — o'sha kunga ikkinchi ish berilmaydi
+  const dayBusy = useMemo(() => new Set(tasks.filter((t) => t.status !== "cancelled").map((t) => t.employee_id)), [tasks]);
+  const isDayBusy = (id: string) => dayBusy.has(id);
+  const isHardBlocked = (id: string) => { if (isDayBusy(id)) return true; const b = openByEmp[id]; return !!b && b.task_date >= todayTashkent(); };
+  const dayWord = date === todayTashkent() ? "Bugun" : fmtDateG(date);
 
   const create = async () => {
     if (!form.employee_ids.length || !form.order_id || !form.task_title.trim()) { toast.error("Xodim, zakaz va topshiriqni to'ldiring"); return; }
     if (date > todayTashkent()) { toast.error("Kelajak sanaga topshiriq berib bo'lmaydi."); return; }
     const ids = form.employee_ids.filter((id) => !isHardBlocked(id));
-    if (!ids.length) { toast.error("Tanlangan xodimlarning joriy topshirig'i hali yopilmagan."); return; }
+    if (!ids.length) { toast.error("Tanlangan xodimlarga shu kunga topshiriq berilgan yoki joriy topshirig'i yopilmagan."); return; }
     setSaving(true);
     const o = orderMap[form.order_id];
     let ok = 0; let last: any = null;
@@ -221,7 +225,7 @@ export default function DailyTasksPage() {
                   <div className="text-sm font-medium text-muted-foreground">{p.position} ({p.employees.length})</div>
                   {p.employees.map((e) => (
                     <div key={e.id} className="flex flex-wrap items-center gap-2 text-sm px-2 py-1 rounded hover:bg-muted/40">
-                      <span className="flex-1 min-w-[160px]">{localize(e.full_name)}{openByEmp[e.id] ? " 🔒" : ""}</span>
+                      <span className="flex-1 min-w-[160px]">{localize(e.full_name)}{openByEmp[e.id] || isDayBusy(e.id) ? " 🔒" : ""}</span>
                       {isAdmin ? (
                         <select aria-label={`Smena: ${e.full_name}`} className={sel} value={e.work_shift ?? ""} onChange={(ev) => changeShift(e.id, ev.target.value)}>
                           <option value="">Smenasiz</option>{SHIFTS.map((s) => <option key={s} value={s}>{shiftLabel(s)}</option>)}
@@ -325,7 +329,8 @@ export default function DailyTasksPage() {
                     <label key={e.id} className={`flex items-start gap-2 p-2 text-sm ${blocked ? "opacity-50" : "cursor-pointer hover:bg-muted/40"}`}>
                       <input type="checkbox" className="mt-1" disabled={blocked} checked={checked} onChange={() => setForm({ ...form, employee_ids: checked ? form.employee_ids.filter((x) => x !== e.id) : [...form.employee_ids, e.id] })} />
                       <span className="flex-1"><span className="font-medium">{localize(e.full_name)}</span>
-                        <span className="block text-xs text-muted-foreground">{[e.position, e.department, shiftLabel(e.work_shift), blocked ? "ochiq topshiriq bor 🔒" : stale ? "eski topshiriq joriy foizi bilan yopiladi" : null].filter(Boolean).join(" · ")}</span></span>
+                        {isDayBusy(e.id) && <Badge variant="destructive" className="ml-2 gap-1 align-middle"><Lock className="h-3 w-3" />{dayWord} ish berilgan</Badge>}
+                        <span className="block text-xs text-muted-foreground">{[e.position, e.department, shiftLabel(e.work_shift), isDayBusy(e.id) ? null : blocked ? "ochiq topshiriq bor 🔒" : stale ? "eski topshiriq joriy foizi bilan yopiladi" : null].filter(Boolean).join(" · ")}</span></span>
                     </label>
                   );
                 })}
