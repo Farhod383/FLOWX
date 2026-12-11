@@ -28,7 +28,7 @@ export const NOTIF_MODULES: NotifModule[] = [
   { key: "hr",         label: "Xodimlar (HR)",       icon: Users,         url: "/hr",         fallbackLink: "/hr" },
   { key: "faceid",     label: "Face_id (Davomat)",   icon: ScanFace,      url: "/face-id",    fallbackLink: "/face-id" },
   { key: "kassa",      label: "Kassa (Moliya)",      icon: Wallet,        url: "/kassa",      fallbackLink: "/kassa" },
-  { key: "service",    label: "Remont (Servis)",     icon: Wrench,        url: "/service",    fallbackLink: "/service" },
+  { key: "service",    label: "Remont (Servis)",     icon: Wrench,        url: "/trips",      fallbackLink: "/trips" },
   { key: "clients",    label: "Klientlar (CRM)",     icon: Contact,       url: "/clients",    fallbackLink: "/clients" },
   { key: "chat",       label: "Suhbatlar",           icon: MessageSquare, url: "/chat",       fallbackLink: "/chat" },
   { key: "reports",    label: "Hisobot",             icon: FileBarChart,  url: "/reports",    fallbackLink: "/reports" },

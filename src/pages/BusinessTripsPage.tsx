@@ -21,6 +21,12 @@ import { Plus, Search, Plane, Paperclip, Trash2, Pencil, Loader2 } from "lucide-
 import { toast } from "sonner";
 import { logAudit } from "@/types/erp";
 import { currentUserName } from "@/lib/userNames";
+import TripCloseDialog from "@/components/trips/TripCloseDialog";
+import {
+  PLACE_LABEL, REASONS, RESULTS, CAUSES, WORKS, GOALS, ATTACHMENTS, FAIL_REASONS, labelOf,
+  type TripReport, type TripType, type RepairPlace,
+} from "@/lib/tripReport";
+import { Wrench } from "lucide-react";
 
 interface Trip {
   id: string;
@@ -39,7 +45,29 @@ interface Trip {
   comment: string | null;
   cash_expense_id?: string | null;
   created_at: string;
+  trip_type: TripType;
+  repair_place: RepairPlace | null;
+  order_id: string | null;
+  order_number: string | null;
+  vehicle: string | null;
+  client_name: string | null;
+  client_phone: string | null;
+  claim_no: string | null;
+  reason: string | null;
+  problem: string | null;
+  report: TripReport | null;
+  closed_at: string | null;
 }
+
+type Kind = "all" | "remont_safar" | "remont_ishxona" | "boshqa";
+const kindOf = (t: Trip): Exclude<Kind, "all"> =>
+  t.trip_type === "remont" ? (t.repair_place === "ishxona" ? "remont_ishxona" : "remont_safar") : "boshqa";
+const KIND_LABEL: Record<Exclude<Kind, "all">, string> = {
+  remont_safar: "🔧 Remont · safarda",
+  remont_ishxona: "🏭 Remont · ishxonada",
+  boshqa: "🧭 Boshqa maqsad",
+};
+const WORKSHOP = "Ishxona (zavod)";
 
 interface Expense {
   id: string;
@@ -57,7 +85,8 @@ const CURRENCIES = ["UZS", "USD", "EUR", "RUB"];
 export default function BusinessTripsPage() {
   const localize = useLocalize();
   const { user, hasRole } = useAuth();
-  const canManage = hasRole(["admin", "cashier"]);
+  const canManage = hasRole(["admin", "cashier", "manager"]);
+  const canMoney = hasRole(["admin", "cashier"]);
   const { employees } = useEmployees({ activeOnly: true });
 
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -66,6 +95,10 @@ export default function BusinessTripsPage() {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [tab, setTab] = useState<"active" | "closed" | "all">("active");
+  const [kind, setKind] = useState<Kind>("all");
+  const [orders, setOrders] = useState<{ id: string; order_number: string; product_name: string; client: string | null }[]>([]);
+  const [products, setProducts] = useState<{ id: string; name: string; unit: string | null }[]>([]);
+  const [closeOpen, setCloseOpen] = useState(false);
 
   const [addOpen, setAddOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -86,6 +119,15 @@ export default function BusinessTripsPage() {
   const [fCurrency, setFCurrency] = useState("UZS");
   const [fComment, setFComment] = useState("");
   const [fFromKassa, setFFromKassa] = useState(true);
+  const [fType, setFType] = useState<TripType>("remont");
+  const [fPlace, setFPlace] = useState<RepairPlace>("safar");
+  const [fOrderId, setFOrderId] = useState("");
+  const [fVehicle, setFVehicle] = useState("");
+  const [fClient, setFClient] = useState("");
+  const [fPhone, setFPhone] = useState("");
+  const [fClaim, setFClaim] = useState("");
+  const [fReason, setFReason] = useState("kafolat");
+  const [fProblem, setFProblem] = useState("");
 
   // expense form
   const [eName, setEName] = useState("");
@@ -114,7 +156,11 @@ export default function BusinessTripsPage() {
     if (canManage) {
       supabase.from("profiles").select("id, full_name, email").order("full_name")
         .then(({ data }) => setProfiles((data as any) ?? []));
+      supabase.from("orders").select("id, order_number, product_name, client:clients(name)").order("created_at", { ascending: false }).limit(1000)
+        .then(({ data }) => setOrders(((data as any) ?? []).map((o: any) => ({ id: o.id, order_number: o.order_number, product_name: o.product_name, client: o.client?.name ?? null }))));
     }
+    supabase.from("products").select("id, name, unit").is("instrument_id", null).is("archived_at", null).order("name").limit(5000)
+      .then(({ data }) => setProducts((data as any) ?? []));
   }, [canManage]);
 
   const spentOf = (id: string) => (expenses[id] ?? []).reduce((s, x) => s + Number(x.amount || 0), 0);
@@ -123,12 +169,14 @@ export default function BusinessTripsPage() {
     const s = q.trim().toLowerCase();
     return trips.filter((t) => {
       if (tab !== "all" && t.status !== tab) return false;
+      if (kind !== "all" && kindOf(t) !== kind) return false;
       if (!s) return true;
       return matchesAcrossScripts(t.employee_name, s)
         || t.destination.toLowerCase().includes(s)
-        || (t.purpose ?? "").toLowerCase().includes(s);
+        || (t.purpose ?? "").toLowerCase().includes(s)
+        || matchesAcrossScripts(`${t.order_number ?? ""} ${t.vehicle ?? ""} ${t.client_name ?? ""} ${t.problem ?? ""}`, s);
     });
-  }, [trips, q, tab]);
+  }, [trips, q, tab, kind]);
 
   const stats = useMemo(() => {
     const active = trips.filter((t) => t.status === "active").length;
@@ -145,17 +193,49 @@ export default function BusinessTripsPage() {
     setFEmployeeId(""); setFUserId(""); setFDest(""); setFPurpose("");
     setFStart(new Date().toISOString().slice(0, 10)); setFEnd("");
     setFKm(0); setFAmount(""); setFCurrency("UZS"); setFComment(""); setFFromKassa(true);
+    setFType("remont"); setFPlace("safar"); setFOrderId(""); setFVehicle(""); setFClient(""); setFPhone("");
+    setFClaim(""); setFReason("kafolat"); setFProblem("");
+  };
+
+  const atWorkshop = fType === "remont" && fPlace === "ishxona";
+  /** Turga bog'liq ustunlar — yaratish va tahrirlashda bir xil. */
+  const typeFields = () => ({
+    trip_type: fType,
+    repair_place: fType === "remont" ? fPlace : null,
+    order_id: fType === "remont" ? (fOrderId || null) : null,
+    order_number: fType === "remont" ? (orders.find((o) => o.id === fOrderId)?.order_number ?? null) : null,
+    vehicle: fType === "remont" ? (fVehicle.trim() || null) : null,
+    client_name: fType === "remont" ? (fClient.trim() || null) : null,
+    client_phone: fType === "remont" ? (fPhone.trim() || null) : null,
+    claim_no: fType === "remont" ? (fClaim.trim() || null) : null,
+    reason: fType === "remont" ? fReason : null,
+    problem: fType === "remont" ? (fProblem.trim() || null) : null,
+  });
+  /** Ishxonadagi remontda safar yo'q: manzil — zavod, km va kassa puli yo'q. */
+  const validateTypeFields = (): string | null => {
+    if (fType === "remont") {
+      if (!fVehicle.trim() && !fOrderId) return "Remont uchun zavod buyurtmasi yoki texnika kiritilishi shart";
+      if (!fProblem.trim()) return "Nosozlik (nima buzilgan) qisqacha kiritilishi shart";
+    } else if (!fPurpose.trim()) return "Boshqa maqsaddagi safar uchun maqsadni yozing";
+    if (fEnd && fEnd < fStart) return "Tugash sanasi boshlanishdan oldin bo'lishi mumkin emas";
+    return null;
+  };
+  const pickOrder = (id: string) => {
+    setFOrderId(id);
+    const o = orders.find((x) => x.id === id);
+    if (o) { if (!fVehicle.trim()) setFVehicle(o.product_name); if (!fClient.trim() && o.client) setFClient(o.client); }
   };
 
   const createTrip = async () => {
     const emp = employees.find((e) => e.id === fEmployeeId);
     if (!emp) { toast.error("Xodim tanlanishi shart"); return; }
-    if (!fDest.trim()) { toast.error("Manzil (qayerga) kiritilishi shart"); return; }
-    const givenAmount = Number(fAmount);
+    if (!atWorkshop && !fDest.trim()) { toast.error("Manzil (qayerga) kiritilishi shart"); return; }
+    const tErr = validateTypeFields(); if (tErr) { toast.error(tErr); return; }
+    const givenAmount = atWorkshop ? 0 : Number(fAmount);
     if (!Number.isFinite(givenAmount) || givenAmount < 0) { toast.error("Beriladigan summani to'g'ri kiriting"); return; }
     setSaving(true);
     let cashExpenseId: string | null = null;
-    if (fFromKassa && givenAmount > 0) {
+    if (canMoney && fFromKassa && givenAmount > 0) {
       const { data: ce, error: cErr } = await supabase.from("cash_expenses").insert({
         amount: givenAmount,
         reason: `Kamandirovka — ${fDest.trim()}`,
@@ -173,14 +253,15 @@ export default function BusinessTripsPage() {
     }
 
     const { error } = await supabase.from("business_trips").insert({
+      ...typeFields(),
       employee_id: emp.id,
       employee_name: emp.full_name,
       assignee_user_id: fUserId || null,
-      destination: fDest.trim(),
+      destination: atWorkshop ? WORKSHOP : fDest.trim(),
       purpose: fPurpose.trim() || null,
       start_date: fStart,
       end_date: fEnd || null,
-      distance_km: fKm || 0,
+      distance_km: atWorkshop ? 0 : (fKm || 0),
       given_amount: givenAmount,
       currency: fCurrency,
       comment: fComment.trim() || null,
@@ -191,10 +272,11 @@ export default function BusinessTripsPage() {
     if (error) { toast.error(error.message); return; }
     await logAudit(supabase, {
       actor_id: user?.id, actor_name: currentUserName(user),
-      action: "Kamandirovka yaratildi", entity: "business_trip",
-      details: `${emp.full_name} — ${fDest.trim()}`,
+      action: fType === "remont" ? (atWorkshop ? "Remont (ishxonada) yaratildi" : "Remont safari yaratildi") : "Kamandirovka yaratildi",
+      entity: "business_trip",
+      details: `${emp.full_name} — ${atWorkshop ? WORKSHOP : fDest.trim()}${fVehicle ? ` · ${fVehicle}` : ""}`,
     });
-    toast.success("Kamandirovka yaratildi");
+    toast.success("Yaratildi");
     setAddOpen(false); resetForm(); load();
   };
 
@@ -211,6 +293,15 @@ export default function BusinessTripsPage() {
     setFCurrency(t.currency ?? "UZS");
     setFComment(t.comment ?? "");
     setFFromKassa(!!t.cash_expense_id);
+    setFType(t.trip_type ?? "boshqa");
+    setFPlace(t.repair_place ?? "safar");
+    setFOrderId(t.order_id ?? "");
+    setFVehicle(t.vehicle ?? "");
+    setFClient(t.client_name ?? "");
+    setFPhone(t.client_phone ?? "");
+    setFClaim(t.claim_no ?? "");
+    setFReason(t.reason ?? "kafolat");
+    setFProblem(t.problem ?? "");
     setAddOpen(true);
   };
 
@@ -219,9 +310,11 @@ export default function BusinessTripsPage() {
     if (!trip) return;
     const emp = employees.find((e) => e.id === fEmployeeId);
     if (!emp) { toast.error("Xodim tanlanishi shart"); return; }
-    if (!fDest.trim()) { toast.error("Manzil (qayerga) kiritilishi shart"); return; }
-    const givenAmount = Number(fAmount);
+    if (!atWorkshop && !fDest.trim()) { toast.error("Manzil (qayerga) kiritilishi shart"); return; }
+    const tErr = validateTypeFields(); if (tErr) { toast.error(tErr); return; }
+    const givenAmount = atWorkshop ? 0 : Number(fAmount);
     if (!Number.isFinite(givenAmount) || givenAmount < 0) { toast.error("Beriladigan summani to'g'ri kiriting"); return; }
+    if (!canMoney && givenAmount !== Number(trip.given_amount || 0)) { toast.error("Summani faqat kassir yoki admin o'zgartiradi"); return; }
     setSaving(true);
 
     let cashExpenseId: string | null = trip.cash_expense_id ?? null;
@@ -234,7 +327,9 @@ export default function BusinessTripsPage() {
       total_uzs: fCurrency === "UZS" ? givenAmount : 0,
       comment: fPurpose.trim() || null,
     };
-    if (fFromKassa && givenAmount > 0) {
+    if (!canMoney) {
+      // kassa yozuviga tegilmaydi
+    } else if (fFromKassa && givenAmount > 0) {
       if (cashExpenseId) {
         const { error } = await supabase.from("cash_expenses").update(cashPayload as any).eq("id", cashExpenseId);
         if (error) { setSaving(false); toast.error(`Kassa: ${error.message}`); return; }
@@ -252,14 +347,15 @@ export default function BusinessTripsPage() {
     }
 
     const { error } = await supabase.from("business_trips").update({
+      ...typeFields(),
       employee_id: emp.id,
       employee_name: emp.full_name,
       assignee_user_id: fUserId || null,
-      destination: fDest.trim(),
+      destination: atWorkshop ? WORKSHOP : fDest.trim(),
       purpose: fPurpose.trim() || null,
       start_date: fStart,
       end_date: fEnd || null,
-      distance_km: fKm || 0,
+      distance_km: atWorkshop ? 0 : (fKm || 0),
       given_amount: givenAmount,
       currency: fCurrency,
       comment: fComment.trim() || null,
@@ -347,16 +443,36 @@ export default function BusinessTripsPage() {
     load();
   };
 
+  /** Yopish — hisobot savollari bilan (TripCloseDialog). Qayta ochish — hisobot saqlanib qoladi. */
   const closeTrip = async () => {
     if (!detail) return;
-    const { error } = await supabase.from("business_trips")
-      .update({ status: detail.status === "closed" ? "active" : "closed" } as any).eq("id", detail.id);
+    if (detail.status !== "closed") { setCloseOpen(true); return; }
+    const { error } = await supabase.from("business_trips").update({ status: "active", closed_at: null, closed_by: null } as any).eq("id", detail.id);
     if (error) { toast.error(error.message); return; }
     await logAudit(supabase, {
-      actor_id: user?.id, actor_name: currentUserName(user),
-      action: detail.status === "closed" ? "Kamandirovka qayta ochildi" : "Kamandirovka yakunlandi",
+      actor_id: user?.id, actor_name: currentUserName(user), action: "Kamandirovka qayta ochildi",
       entity: "business_trip", details: `${detail.employee_name} — ${detail.destination}`,
     });
+    load();
+  };
+
+  const submitClose = async (report: TripReport, returnedAmount: number | null) => {
+    if (!detail) return;
+    const patch: any = {
+      status: "closed", report, end_date: report.returned_on,
+      closed_at: new Date().toISOString(), closed_by: user?.id ?? null,
+    };
+    if (returnedAmount !== null) patch.returned_amount = returnedAmount;
+    const { error } = await supabase.from("business_trips").update(patch).eq("id", detail.id);
+    if (error) { toast.error(error.message); return; }
+    const res = report.kind === "remont" ? labelOf(RESULTS, report.result) : labelOf(GOALS, report.goal);
+    await logAudit(supabase, {
+      actor_id: user?.id, actor_name: currentUserName(user),
+      action: detail.trip_type === "remont" ? "Remont yopildi" : "Kamandirovka yakunlandi",
+      entity: "business_trip", details: `${detail.employee_name} — ${detail.destination} · ${res}`,
+    });
+    toast.success("Yopildi, hisobot saqlandi");
+    setCloseOpen(false);
     load();
   };
 
@@ -373,11 +489,11 @@ export default function BusinessTripsPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2"><Plane className="h-6 w-6 text-primary" /> Kamandirovka</h1>
-          <p className="text-sm text-muted-foreground">Xizmat safarlari va ular bo'yicha xarajatlar</p>
+          <h1 className="text-2xl font-bold flex items-center gap-2"><Plane className="h-6 w-6 text-primary" /> Kamandirovka va remont</h1>
+          <p className="text-sm text-muted-foreground">Remont (safarda yoki ishxonada), boshqa maqsaddagi safarlar va xarajatlar</p>
         </div>
         {canManage && (
-          <Button onClick={() => setAddOpen(true)}><Plus className="mr-2 h-4 w-4" /> Yangi kamandirovka</Button>
+          <Button onClick={() => setAddOpen(true)}><Plus className="mr-2 h-4 w-4" /> Yangi (remont / safar)</Button>
         )}
       </div>
 
@@ -402,9 +518,17 @@ export default function BusinessTripsPage() {
                 <TabsTrigger value="all">Hammasi</TabsTrigger>
               </TabsList>
             </Tabs>
+            <div className="flex flex-wrap gap-1.5">
+              {(["all", "remont_safar", "remont_ishxona", "boshqa"] as Kind[]).map((k) => (
+                <button key={k} type="button" onClick={() => setKind(k)}
+                  className={`rounded-full border px-3 py-1 text-xs ${kind === k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}>
+                  {k === "all" ? "Hammasi" : KIND_LABEL[k]} ({trips.filter((t) => (tab === "all" || t.status === tab) && (k === "all" || kindOf(t) === k)).length})
+                </button>
+              ))}
+            </div>
             <div className="relative min-w-0 basis-60 flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input className="pl-9" placeholder="Xodim, manzil yoki maqsad bo'yicha qidirish..." value={q} onChange={(e) => setQ(e.target.value)} />
+              <Input className="pl-9" placeholder="Xodim, manzil, zakaz, texnika yoki mijoz bo'yicha qidirish..." value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           </div>
 
@@ -413,8 +537,9 @@ export default function BusinessTripsPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-12">№</TableHead>
+                  <TableHead>Turi</TableHead>
                   <TableHead>Xodim</TableHead>
-                  <TableHead>Qayerga</TableHead>
+                  <TableHead>Qayerga / texnika</TableHead>
                   <TableHead>Sana</TableHead>
                   <TableHead className="text-right">Km</TableHead>
                   <TableHead className="text-right">Berilgan</TableHead>
@@ -426,10 +551,10 @@ export default function BusinessTripsPage() {
               </TableHeader>
               <TableBody>
                 {loading && (
-                  <TableRow><TableCell colSpan={canManage ? 10 : 9} className="py-8 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></TableCell></TableRow>
+                  <TableRow><TableCell colSpan={canManage ? 11 : 10} className="py-8 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></TableCell></TableRow>
                 )}
                 {!loading && filtered.length === 0 && (
-                  <TableRow><TableCell colSpan={canManage ? 10 : 9} className="py-8 text-center text-muted-foreground">Kamandirovka topilmadi</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={canManage ? 11 : 10} className="py-8 text-center text-muted-foreground">Kamandirovka topilmadi</TableCell></TableRow>
                 )}
                 {filtered.map((t, i) => {
                   const spent = spentOf(t.id);
@@ -437,8 +562,14 @@ export default function BusinessTripsPage() {
                   return (
                     <TableRow key={t.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setDetailId(t.id)}>
                       <TableCell>{i + 1}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs">{KIND_LABEL[kindOf(t)]}</TableCell>
                       <TableCell className="font-medium">{localize(t.employee_name)}</TableCell>
-                      <TableCell>{t.destination}</TableCell>
+                      <TableCell>
+                        <div>{t.destination}</div>
+                        {t.trip_type === "remont" && (t.vehicle || t.order_number) && (
+                          <div className="text-xs text-muted-foreground">{[t.order_number, t.vehicle, t.client_name].filter(Boolean).join(" · ")}</div>
+                        )}
+                      </TableCell>
                       <TableCell className="whitespace-nowrap text-sm">
                         {fmtDate(t.start_date)}{t.end_date ? ` — ${fmtDate(t.end_date)}` : ""}
                       </TableCell>
@@ -450,7 +581,7 @@ export default function BusinessTripsPage() {
                         <Badge variant="outline" className={t.status === "closed"
                           ? "bg-muted text-muted-foreground"
                           : "bg-status-green/15 text-status-green border-status-green/30"}>
-                          {t.status === "closed" ? "Yakunlangan" : "Faol"}
+                          {t.status === "closed" ? (t.trip_type === "remont" && t.report?.result ? `Yopildi · ${t.report.result === "full" ? "✓" : t.report.result === "partial" ? "qisman" : "✗"}` : "Yakunlangan") : "Faol"}
                         </Badge>
                        </TableCell>
                        {canManage && (
@@ -471,10 +602,57 @@ export default function BusinessTripsPage() {
       {/* Yangi kamandirovka */}
       <Dialog open={addOpen} onOpenChange={(o) => { setAddOpen(o); if (!o) { setEditId(null); resetForm(); } }}>
         <DialogContent className="sm:max-w-2xl">
-          <DialogHeader><DialogTitle>{editId ? "Kamandirovkani tahrirlash" : "Yangi kamandirovka"}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{editId ? "Tahrirlash" : "Yangi: remont yoki safar"}</DialogTitle></DialogHeader>
           <div className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2 grid grid-cols-2 gap-2">
+              {(["remont", "boshqa"] as TripType[]).map((tp) => (
+                <button key={tp} type="button" onClick={() => setFType(tp)}
+                  className={`rounded-lg border p-3 text-left ${fType === tp ? "border-primary bg-primary/10" : "hover:bg-muted"}`}>
+                  <div className="font-semibold">{tp === "remont" ? "🔧 Remont uchun" : "🧭 Boshqa maqsadda"}</div>
+                  <div className="text-xs text-muted-foreground">{tp === "remont" ? "Texnikani ta'mirlash (safarda yoki ishxonada)" : "Uchrashuv, yetkazish, xarid va h.k."}</div>
+                </button>
+              ))}
+            </div>
+            {fType === "remont" && (
+              <div className="sm:col-span-2 flex flex-wrap gap-2">
+                {(["safar", "ishxona"] as RepairPlace[]).map((pl) => (
+                  <button key={pl} type="button" onClick={() => setFPlace(pl)}
+                    className={`rounded-full border px-3 py-1.5 text-sm ${fPlace === pl ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}>
+                    {PLACE_LABEL[pl]}
+                  </button>
+                ))}
+              </div>
+            )}
+            {fType === "remont" && (
+              <>
+                <div className="sm:col-span-2">
+                  <Label>Zavod buyurtmasi (ixtiyoriy)</Label>
+                  <SearchableSelect
+                    options={orders.map((o) => ({ value: o.id, label: `${o.order_number} — ${o.product_name}`, hint: o.client ?? undefined }))}
+                    value={fOrderId} onChange={pickOrder} placeholder="Zakazni tanlang (ixtiyoriy)" clearLabel="Tanlanmagan"
+                  />
+                </div>
+                <div><Label>Texnika (nomi, modeli, seriya raqami)</Label><Input value={fVehicle} onChange={(e) => setFVehicle(e.target.value)} placeholder="Zakaz tanlansa o'zi to'ladi" /></div>
+                <div><Label>Mijoz (ixtiyoriy)</Label><Input value={fClient} onChange={(e) => setFClient(e.target.value)} placeholder="Tashkilot nomi (ixtiyoriy)" /></div>
+                <div><Label>Mijoz telefoni (ixtiyoriy)</Label><Input value={fPhone} onChange={(e) => setFPhone(e.target.value)} placeholder="+998 … (ixtiyoriy)" /></div>
+                <div><Label>Reklamatsiya dalolatnomasi № (ixtiyoriy)</Label><Input value={fClaim} onChange={(e) => setFClaim(e.target.value)} placeholder="№ (ixtiyoriy)" /></div>
+                <div className="sm:col-span-2">
+                  <Label>Sabab</Label>
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    {REASONS.map((r) => (
+                      <button key={r.value} type="button" onClick={() => setFReason(r.value)}
+                        className={`rounded-full border px-3 py-1.5 text-sm ${fReason === r.value ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}>{r.label}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="sm:col-span-2">
+                  <Label>Nosozlik (nima buzilgan, qisqa)</Label>
+                  <Input value={fProblem} onChange={(e) => setFProblem(e.target.value)} placeholder="Masalan: gidravlika moy oqizyapti" />
+                </div>
+              </>
+            )}
             <div className="sm:col-span-2">
-              <Label>Xodim *</Label>
+              <Label>{fType === "remont" ? "Mas'ul xodim (usta)" : "Xodim"} *</Label>
               <SearchableSelect
                  options={employees.map((e) => ({ value: e.id, label: localize(e.full_name), hint: e.position ?? undefined }))}
                 value={fEmployeeId} onChange={setFEmployeeId} placeholder="Xodimni tanlang"
@@ -487,31 +665,37 @@ export default function BusinessTripsPage() {
                 value={fUserId} onChange={setFUserId} placeholder="Tanlanmagan" clearLabel="Tanlanmagan"
               />
             </div>
+            {!atWorkshop && (
+              <div className="sm:col-span-2">
+                <Label>Qayerga *</Label>
+                <Input value={fDest} onChange={(e) => setFDest(e.target.value)} placeholder="Viloyat, shahar, tashkilot" />
+              </div>
+            )}
             <div className="sm:col-span-2">
-              <Label>Qayerga *</Label>
-              <Input value={fDest} onChange={(e) => setFDest(e.target.value)} placeholder="Masalan: Toshkent" />
-            </div>
-            <div className="sm:col-span-2">
-              <Label>Maqsad</Label>
-              <Input value={fPurpose} onChange={(e) => setFPurpose(e.target.value)} />
+              <Label>{fType === "remont" ? "Qo'shimcha maqsad (ixtiyoriy)" : "Maqsad"}</Label>
+              <Input value={fPurpose} onChange={(e) => setFPurpose(e.target.value)} placeholder={fType === "remont" ? "(ixtiyoriy)" : "Nima uchun boriladi"} />
             </div>
             <div><Label>Boshlanish sanasi</Label><Input type="date" value={fStart} onChange={(e) => setFStart(e.target.value)} /></div>
-            <div><Label>Tugash sanasi</Label><Input type="date" value={fEnd} onChange={(e) => setFEnd(e.target.value)} /></div>
-            <div><Label>Necha km</Label><NumberInput value={fKm} onChange={(e) => setFKm(Number(e.target.value))} /></div>
-            <div>
-              <Label>Valyuta</Label>
-              <SearchableSelect options={CURRENCIES.map((c) => ({ value: c, label: c }))} value={fCurrency} onChange={setFCurrency} />
-            </div>
+            <div><Label>Tugash sanasi (rejada, ixtiyoriy)</Label><Input type="date" value={fEnd} onChange={(e) => setFEnd(e.target.value)} /></div>
+            {!atWorkshop && <div><Label>Necha km (ixtiyoriy)</Label><NumberInput value={fKm} onChange={(e) => setFKm(Number(e.target.value))} /></div>}
+            {!atWorkshop && canMoney && (
+              <>
+                <div>
+                  <Label>Valyuta</Label>
+                  <SearchableSelect options={CURRENCIES.map((c) => ({ value: c, label: c }))} value={fCurrency} onChange={setFCurrency} />
+                </div>
+                <div className="sm:col-span-2">
+                  <Label>Kassa tomonidan berilgan summa (ixtiyoriy)</Label>
+                  <NumberInput value={fAmount} min={0} onChange={(e) => setFAmount(e.target.value)} />
+                </div>
+                <div className="sm:col-span-2 flex items-center gap-2">
+                  <input id="fromKassa" type="checkbox" className="h-4 w-4" checked={fFromKassa} onChange={(e) => setFFromKassa(e.target.checked)} />
+                  <Label htmlFor="fromKassa" className="cursor-pointer">Summa Kassadan chiqim sifatida yozilsin (ixtiyoriy)</Label>
+                </div>
+              </>
+            )}
             <div className="sm:col-span-2">
-              <Label>Kassa tomonidan berilgan summa</Label>
-              <NumberInput value={fAmount} min={0} onChange={(e) => setFAmount(e.target.value)} />
-            </div>
-            <div className="sm:col-span-2 flex items-center gap-2">
-              <input id="fromKassa" type="checkbox" className="h-4 w-4" checked={fFromKassa} onChange={(e) => setFFromKassa(e.target.checked)} />
-              <Label htmlFor="fromKassa" className="cursor-pointer">Summa Kassadan chiqim sifatida yozilsin</Label>
-            </div>
-            <div className="sm:col-span-2">
-              <Label>Izoh</Label>
+              <Label>Izoh (ixtiyoriy)</Label>
               <Textarea value={fComment} onChange={(e) => setFComment(e.target.value)} rows={2} />
             </div>
           </div>
@@ -535,8 +719,40 @@ export default function BusinessTripsPage() {
                   <div><div className="text-muted-foreground">Sana</div><div>{fmtDate(detail.start_date)}{detail.end_date ? ` — ${fmtDate(detail.end_date)}` : ""}</div></div>
                   <div><div className="text-muted-foreground">Masofa</div><div>{detail.distance_km || 0} km</div></div>
                   <div><div className="text-muted-foreground">Yaratilgan</div><div>{fmtDateTime24(detail.created_at)}</div></div>
+                  <div><div className="text-muted-foreground">Turi</div><div>{KIND_LABEL[kindOf(detail)]}</div></div>
                   {detail.purpose && <div className="sm:col-span-3"><div className="text-muted-foreground">Maqsad</div><div>{detail.purpose}</div></div>}
+                  {detail.trip_type === "remont" && (
+                    <>
+                      <div><div className="text-muted-foreground">Zakaz</div><div>{detail.order_number ?? "—"}</div></div>
+                      <div><div className="text-muted-foreground">Texnika</div><div>{detail.vehicle ?? "—"}</div></div>
+                      <div><div className="text-muted-foreground">Mijoz</div><div>{[detail.client_name, detail.client_phone].filter(Boolean).join(" · ") || "—"}</div></div>
+                      <div><div className="text-muted-foreground">Sabab</div><div>{labelOf(REASONS, detail.reason)}</div></div>
+                      <div><div className="text-muted-foreground">Reklamatsiya №</div><div>{detail.claim_no ?? "—"}</div></div>
+                      <div className="sm:col-span-3"><div className="text-muted-foreground">Nosozlik</div><div>{detail.problem ?? "—"}</div></div>
+                    </>
+                  )}
                 </div>
+
+                {detail.report && (
+                  <div className="rounded-md border bg-muted/30 p-3 text-sm space-y-1">
+                    <div className="font-semibold">Yopish hisoboti{detail.closed_at ? ` · ${fmtDateTime24(detail.closed_at)}` : ""}</div>
+                    <div>Qaytgan / tugagan sana: <b>{fmtDate(detail.report.returned_on)}</b></div>
+                    {detail.report.kind === "remont" ? (
+                      <>
+                        <div>Natija: <b>{labelOf(RESULTS, detail.report.result)}</b>{detail.report.fail_reason ? ` — ${labelOf(FAIL_REASONS, detail.report.fail_reason)}` : ""}</div>
+                        <div>Aniqlangan sabab: {labelOf(CAUSES, detail.report.cause)} · {detail.report.warranty ? "kafolat" : "pullik"}</div>
+                        {!!detail.report.works?.length && <div>Bajarildi: {detail.report.works.map((w) => labelOf(WORKS, w)).join(", ")}</div>}
+                        {!!detail.report.parts?.length && <div>Ehtiyot qismlar: {detail.report.parts.map((p) => `${p.name} × ${p.qty}${p.warranty ? " (kafolat)" : ""}`).join("; ")}</div>}
+                        <div>Mijoz qabul qildi: {detail.report.client_accepted === false ? "yo'q" : `ha${detail.report.client_rep ? ` (${detail.report.client_rep})` : ""}`}</div>
+                        <div>Ish soati: {detail.report.hours_total ?? 0}{detail.report.hours_over ? `, shundan ortiqcha ${detail.report.hours_over} (buyruq bilan)` : ""}</div>
+                      </>
+                    ) : (
+                      <div>Maqsad: <b>{labelOf(GOALS, detail.report.goal)}</b></div>
+                    )}
+                    {!!detail.report.attachments?.length && <div>Ilovalar: {detail.report.attachments.map((a) => labelOf(ATTACHMENTS, a)).join(", ")}</div>}
+                    {detail.report.note && <div>Izoh: {detail.report.note}</div>}
+                  </div>
+                )}
 
                 <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
                   {[
@@ -610,12 +826,12 @@ export default function BusinessTripsPage() {
                   </div>
                 )}
 
-                {canManage && (
+                {(canManage || canEditDetail) && (
                   <div className="rounded-md border p-3 space-y-3">
-                    <div className="text-sm font-semibold">Kassa</div>
+                    <div className="text-sm font-semibold">{canMoney ? "Kassa va yopish" : "Yopish"}</div>
                     <div className="flex flex-wrap items-end gap-3">
-                      <div>
-                        <Label>Kassa qaytarib olgan summa</Label>
+                      {canMoney && <div>
+                        <Label>Kassa qaytarib olgan summa (ixtiyoriy)</Label>
                         <NumberInput
                           defaultValue={detail.returned_amount}
                           onBlur={(e) => {
@@ -623,10 +839,12 @@ export default function BusinessTripsPage() {
                             if (v !== Number(detail.returned_amount)) saveReturn(v);
                           }}
                         />
-                      </div>
-                      <Button variant={detail.status === "closed" ? "outline" : "default"} onClick={closeTrip}>
-                        {detail.status === "closed" ? "Qayta ochish" : "Kamandirovkani yakunlash"}
-                      </Button>
+                      </div>}
+                      {(detail.status !== "closed" || canManage) && (
+                        <Button variant={detail.status === "closed" ? "outline" : "default"} onClick={closeTrip}>
+                          {detail.status === "closed" ? "Qayta ochish" : detail.trip_type === "remont" ? "Remontni yopish (hisobot)" : "Kamandirovkani yakunlash (hisobot)"}
+                        </Button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -635,6 +853,20 @@ export default function BusinessTripsPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      <TripCloseDialog
+        open={closeOpen}
+        onOpenChange={setCloseOpen}
+        canMoney={canMoney}
+        products={products}
+        onSubmit={submitClose}
+        trip={detail ? {
+          id: detail.id, trip_type: detail.trip_type ?? "boshqa", repair_place: detail.repair_place ?? null,
+          start_date: detail.start_date, given_amount: Number(detail.given_amount || 0),
+          returned_amount: Number(detail.returned_amount || 0), currency: detail.currency, spent: detailSpent,
+          report: detail.report ?? null,
+        } : null}
+      />
 
       <AlertDialog open={!!delTrip} onOpenChange={(o) => { if (!o) setDelTrip(null); }}>
         <AlertDialogContent>

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -38,7 +38,6 @@ import AuditLog from "./pages/AuditLog";
 import ReportsPage from "./pages/ReportsPage";
 import SupplyRequestsPage from "./pages/SupplyRequestsPage";
 import LowStockPage from "./pages/LowStockPage";
-import ServicePage from "./pages/ServicePage";
 import ClientsPage from "./pages/ClientsPage";
 import ClientDetail from "./pages/ClientDetail";
 import FaceIdPage from "./pages/FaceIdPage";
@@ -105,7 +104,7 @@ const App = () => (
                       <Route path="/chat" element={<ChatPage />} />
                       <Route path="/badges" element={<BadgesPage />} />
                       <Route path="/nachalnik" element={<ProtectedRoute roles={["manager","admin"]}><NachalnikPage /></ProtectedRoute>} />
-                      <Route path="/service" element={<ProtectedRoute roles={["manager","admin","accountant"]}><ServicePage /></ProtectedRoute>} />
+                      <Route path="/service" element={<Navigate to="/trips" replace />} />
                       <Route path="/face-id" element={<ProtectedRoute roles={["hr","admin"]}><FaceIdPage /></ProtectedRoute>} />
                       <Route path="/hr" element={<ProtectedRoute roles={["hr","admin","cashier"]}><HRPage /></ProtectedRoute>} />
                       <Route path="/kassa" element={<ProtectedRoute roles={["chief_accountant","admin","accountant"]}><KassaPage /></ProtectedRoute>} />
