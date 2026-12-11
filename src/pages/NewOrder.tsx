@@ -16,7 +16,7 @@ import { useAuth } from "@/auth/AuthContext";
 import { useI18n } from "@/i18n/context";
 import { logAudit } from "@/types/erp";
 import { notify } from "@/lib/notify";
-import { listTemplates, loadTemplate, type OrderTemplate } from "@/lib/orderTemplates";
+import { listTemplates, loadTemplate, searchKey, type OrderTemplate } from "@/lib/orderTemplates";
 import SearchableSelect from "@/components/SearchableSelect";
 import { fetchGroupsWithItems, guessGroupId, type StageGroup, type StageGroupItem } from "@/lib/stageGroups";
 import { ChevronDown, ChevronRight, Layers } from "lucide-react";
@@ -37,6 +37,8 @@ export default function NewOrder() {
   const [lockedClientId, setLockedClientId] = useState<string | null>(null);
   const [productName, setProductName] = useState("");
   const [quantity, setQuantity] = useState<number>(1);
+  // Soni > 1: har bir dona alohida zakaz bo'lib ochiladi (ATZ0141, ATZ0142, …), jarayonlari bir xil
+  const [splitUnits, setSplitUnits] = useState<boolean>(true);
   const [priority, setPriority] = useState<"normal" | "exception">("normal");
   const [orderDate, setOrderDate] = useState<string>(() => new Date().toISOString().slice(0,10));
   const [deadline, setDeadline] = useState<string>(() => { const d = new Date(); d.setDate(d.getDate() + 14); return d.toISOString().slice(0,10); });
@@ -116,11 +118,9 @@ export default function NewOrder() {
 
   // Smart suggestion: when product name matches a template (or its product), offer to apply it.
   useEffect(() => {
-    const q = productName.trim().toLowerCase();
+    const q = searchKey(productName.trim());
     if (!q || q.length < 2 || selectedTplId) { setTplSuggest(null); return; }
-    const match = templates.find(t =>
-      t.product_name.toLowerCase().includes(q) || t.name.toLowerCase().includes(q),
-    );
+    const match = templates.find(t => searchKey(t.product_name).includes(q) || searchKey(t.name).includes(q));
     setTplSuggest(match ?? null);
   }, [productName, templates, selectedTplId]);
 
@@ -177,7 +177,7 @@ export default function NewOrder() {
         const list = all ?? [];
         for (let i = 0; i < list.length; i += 10) {
           await Promise.all(list.slice(i, i + 10).map((o) =>
-            supabase.from("orders").update({ queue_position: (o.queue_position ?? 0) + 1 }).eq("id", o.id)));
+            supabase.from("orders").update({ queue_position: (o.queue_position ?? 0) + (splitUnits && quantity > 1 ? Math.min(Math.floor(quantity), 50) : 1) }).eq("id", o.id)));
         }
       }
 
@@ -198,60 +198,75 @@ export default function NewOrder() {
         }
       }
 
-      const { data: order, error } = await supabase.from("orders").insert({
-        order_number: orderNumber, client_id: clientId, product_name: productName,
-        product_image_url: imgUrl, tz_file_url: uploadedFileUrls[0]?.file_url ?? null,
-        quantity, priority, status: "pending", deadline, order_date: orderDate,
-        queue_position: queuePos, created_by: user?.id ?? null,
-        comment: comment.trim() || null,
-      } as any).select().single();
-      if (error) throw error;
+      // Soni N bo'lsa va «har biri alohida» belgilangan bo'lsa — N ta zakaz (har biri 1 dona, bir xil jarayonlar bilan)
+      const n = splitUnits && quantity > 1 ? Math.min(Math.floor(quantity), 50) : 1;
+      const perOrderQty = n > 1 ? 1 : quantity;
+      const created: { id: string; order_number: string }[] = [];
+      for (let k = 0; k < n; k++) {
+        const { data: order, error } = await supabase.from("orders").insert({
+          order_number: orderNumber, client_id: clientId, product_name: productName,
+          product_image_url: imgUrl, tz_file_url: uploadedFileUrls[0]?.file_url ?? null,
+          quantity: perOrderQty, priority, status: "pending", deadline, order_date: orderDate,
+          queue_position: priority === "exception" ? 1 + k : queuePos + k, created_by: user?.id ?? null,
+          comment: comment.trim() || null,
+        } as any).select().single();
+        if (error) throw error;
+        created.push({ id: order.id, order_number: order.order_number });
 
-      if (uploadedFileUrls.length > 0) {
-        await supabase.from("order_files").insert(
-          uploadedFileUrls.map((f) => ({ order_id: order.id, file_url: f.file_url, file_name: f.file_name, uploaded_by: user?.id ?? null }))
-        );
-      }
+        if (uploadedFileUrls.length > 0) {
+          await supabase.from("order_files").insert(
+            uploadedFileUrls.map((f) => ({ order_id: order.id, file_url: f.file_url, file_name: f.file_name, uploaded_by: user?.id ?? null }))
+          );
+        }
 
-
-      const perGroup: Record<string, number> = {};
-      const stageRows = stages.map((s, idx) => {
-        const gid = s.group_id ?? guessGroupId(s.name, groups);
-        const key = gid ?? "none";
-        perGroup[key] = (perGroup[key] ?? 0) + 1;
-        return {
-          order_id: order.id, name: s.name, stage_order: idx + 1,
-          norm_days: s.norm_days, qc_required: s.qc_required, status: "pending" as const,
-          group_id: gid, group_order: perGroup[key],
-        };
-      });
-      await supabase.from("order_stages").insert(stageRows as any);
-
-      if (parts.length > 0) {
-        const partRows = parts.filter((p) => p.product_id).map((p) => {
-          const prod = products.find((x) => x.id === p.product_id);
-          return { order_id: order.id, product_id: p.product_id, part_name: prod?.name ?? "", unit: prod?.unit ?? "dona", norm_qty: p.norm_qty, actual_qty: 0 };
+        const perGroup: Record<string, number> = {};
+        const stageRows = stages.map((s, idx) => {
+          const gid = s.group_id ?? guessGroupId(s.name, groups);
+          const key = gid ?? "none";
+          perGroup[key] = (perGroup[key] ?? 0) + 1;
+          return {
+            order_id: order.id, name: s.name, stage_order: idx + 1,
+            norm_days: s.norm_days, qc_required: s.qc_required, status: "pending" as const,
+            group_id: gid, group_order: perGroup[key],
+          };
         });
-        if (partRows.length) await supabase.from("order_parts").insert(partRows);
+        const { error: stErr } = await supabase.from("order_stages").insert(stageRows as any);
+        if (stErr) throw new Error(`${order.order_number}: jarayonlar saqlanmadi — ${stErr.message}`);
+
+        if (parts.length > 0) {
+          const partRows = parts.filter((p) => p.product_id).map((p) => {
+            const prod = products.find((x) => x.id === p.product_id);
+            return { order_id: order.id, product_id: p.product_id, part_name: prod?.name ?? "", unit: prod?.unit ?? "dona", norm_qty: Number(p.norm_qty) / n, actual_qty: 0 };
+          });
+          if (partRows.length) await supabase.from("order_parts").insert(partRows);
+        }
+
+        await logAudit(supabase, {
+          actor_id: user?.id, actor_name: currentUserName(user),
+          action: priority === "exception" ? "Istisno zakaz yaratildi" : "Zakaz yaratildi",
+          entity: "order", order_id: order.id,
+          details: `${order.order_number}, ${clientName || "—"}${n > 1 ? ` (${k + 1}/${n})` : ""}`,
+        });
       }
 
-      await logAudit(supabase, {
-        actor_id: user?.id, actor_name: currentUserName(user),
-        action: priority === "exception" ? "Istisno zakaz yaratildi" : "Zakaz yaratildi",
-        entity: "order", order_id: order.id,
-        details: `${order.order_number}, ${clientName || "—"}`,
-      });
+      const first = created[0];
+      const nums = created.map((c) => c.order_number).join(", ");
       await notify({
         type: "order_created",
-        title: `Yangi zakaz — ${order.order_number}`,
+        title: n > 1 ? `Yangi zakazlar (${n} ta) — ${nums}` : `Yangi zakaz — ${first.order_number}`,
         body: `${productName}${clientName ? ` · ${clientName}` : ""}`,
-        link: `/orders/${order.id}`,
-        entity: "order", entity_id: order.id,
+        link: n > 1 ? `/orders` : `/orders/${first.id}`,
+        entity: "order", entity_id: first.id,
         sender_id: user?.id, sender_name: currentUserName(user),
       });
 
-      toast.success(t.newOrder.created);
-      nav(`/orders/${order.id}`);
+      if (n > 1) {
+        toast.success(`${n} ta zakaz yaratildi: ${nums}`);
+        nav(`/orders`);
+      } else {
+        toast.success(t.newOrder.created);
+        nav(`/orders/${first.id}`);
+      }
     } catch (e: any) {
       const msg = e?.message || "";
       if (msg.includes("duplicate key") || msg.includes("orders_order_number_key")) {
@@ -318,7 +333,19 @@ export default function NewOrder() {
               {lockedClientId && <p className="mt-1 text-xs text-muted-foreground">Klient CRM kartasidan tanlandi</p>}
             </div>
             <div className="sm:col-span-2"><Label>{t.newOrder.productType}</Label><Input value={productName} onChange={(e) => setProductName(e.target.value)} placeholder={t.newOrder.productPlaceholder} /></div>
-            <div><Label>{t.newOrder.quantity}</Label><Input type="number" min={1} value={quantity} onChange={(e) => setQuantity(Number(e.target.value))} /></div>
+            <div>
+              <Label>{t.newOrder.quantity}</Label>
+              <Input type="number" min={1} max={50} value={quantity} onChange={(e) => setQuantity(Number(e.target.value))} />
+              {quantity > 1 && (
+                <label className="mt-2 flex items-start gap-2 text-xs cursor-pointer">
+                  <Checkbox checked={splitUnits} onCheckedChange={(v) => setSplitUnits(!!v)} className="mt-0.5" />
+                  <span>
+                    Har bir dona <b>alohida zakaz</b> bo'lib ochilsin — jadvalda <b>{Math.min(Math.floor(quantity), 50)} ta zakaz</b> bo'ladi,
+                    har birida shu jarayonlar. Belgini olib tashlasangiz — 1 ta zakaz, soni {quantity}.
+                  </span>
+                </label>
+              )}
+            </div>
             <div><Label>{t.newOrder.orderDate}</Label><Input type="date" value={orderDate} onChange={(e) => setOrderDate(e.target.value)} /></div>
             <div>
               <Label>{t.newOrder.startAuto}</Label>

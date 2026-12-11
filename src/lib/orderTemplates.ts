@@ -30,22 +30,54 @@ export type TemplatePart = {
   qty_per_unit: number; // normalised against source order quantity
 };
 
-/** Recent orders usable as templates. */
-export async function listTemplates(limit = 200): Promise<OrderTemplate[]> {
-  const { data, error } = await supabase
-    .from("orders")
-    .select("id, order_number, product_name, quantity, created_at")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) throw error;
-  return (data ?? []).map((o: any) => ({
-    id: o.id,
-    name: `${o.order_number} — ${o.product_name}`,
-    order_number: o.order_number,
-    product_name: o.product_name,
-    default_quantity: Number(o.quantity) || 1,
-    created_at: o.created_at,
-  }));
+const CYR: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "yo", ж: "j", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m",
+  н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "x", ц: "ts", ч: "ch", ш: "sh", щ: "sh",
+  ъ: "", ы: "i", ь: "", э: "e", ю: "yu", я: "ya", ў: "o'", қ: "q", ғ: "g'", ҳ: "h",
+};
+
+/** Kirill → lotin (qidiruv uchun): «Ассенизатор» → «assenizator». */
+export function latinize(s: string): string {
+  return (s || "").toLowerCase().split("").map((ch) => CYR[ch] ?? ch).join("");
+}
+
+/** Qidiruv kaliti: lotin, kichik harf, ' va qo'sh harflarsiz («Ассенизатор» ≈ «asenizator»). */
+export function searchKey(s: string): string {
+  return latinize(s).replace(/[‘’'`ʻʼ]/g, "").replace(/(.)\1+/g, "$1");
+}
+
+/**
+ * Shablon sifatida ishlatsa bo'ladigan zakazlar — HAMMA zakazlar (eskilari ham), har bir mahsulot nomidan
+ * eng oxirgisi birinchi. Oldin faqat oxirgi 200 ta zakaz olinardi va eski mahsulotlar (masalan, may oyidagi
+ * Assenizator) ro'yxatga tushmasdi.
+ */
+export async function listTemplates(): Promise<OrderTemplate[]> {
+  const rows: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from("orders")
+      .select("id, order_number, product_name, quantity, created_at")
+      .order("created_at", { ascending: false })
+      .range(from, from + 999);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return rows.map((o: any) => {
+    // Kirillcha nom lotincha ham qidirilsin: «Ассенизатор» → «assenizator», «asenizator»
+    const lat = latinize(o.product_name);
+    const key = searchKey(o.product_name);
+    const forms = [lat, key].filter((v, i, a) => v && v !== (o.product_name || "").toLowerCase() && a.indexOf(v) === i);
+    const extra = forms.length ? ` (${forms.join(" / ")})` : "";
+    return {
+      id: o.id,
+      name: `${o.order_number} — ${o.product_name}${extra}`,
+      order_number: o.order_number,
+      product_name: o.product_name,
+      default_quantity: Number(o.quantity) || 1,
+      created_at: o.created_at,
+    };
+  });
 }
 
 /** Load a source order's stages + parts to copy into a new order. */
