@@ -21,8 +21,14 @@ import { currentUserName } from "@/lib/userNames";
 type Filter = "all" | "red" | "yellow" | "green";
 type Color = "red" | "yellow" | "green" | "none";
 
-function otkColor(s: any): "red" | "yellow" | "green" {
+/** OTK tekshiruvi bosqich boshlangandan keyin ochiladi; «tekshirdim» bilan yopiladi. */
+function otkOpen(s: any): boolean {
+  return !!s.qc_required && s.status !== "pending" && !s.qc_passed;
+}
+
+function otkColor(s: any): "red" | "yellow" | "green" | "none" {
   if (s.qc_passed) return "green";
+  if (s.status === "pending") return "none"; // bosqich boshlanmagan — tekshiruv hali ochilmagan
   if (s.otk_comment && s.otk_comment.trim()) return "yellow";
   return "red";
 }
@@ -75,7 +81,7 @@ export default function OtkPage() {
     return ordersRaw.map((o: any) => {
       const list = (byOrder.get(o.id) ?? []).slice().sort((a: any, b: any) => a.stage_order - b.stage_order);
       const counts = { red: 0, yellow: 0, green: 0 };
-      list.filter((s: any) => s.qc_required).forEach((s: any) => { counts[otkColor(s)]++; });
+      list.filter((s: any) => s.qc_required).forEach((s: any) => { const c = otkColor(s); if (c !== "none") counts[c]++; });
       const hasQc = counts.red + counts.yellow + counts.green > 0;
       const worstColor: any = !hasQc ? "none" : counts.red > 0 ? "red" : counts.yellow > 0 ? "yellow" : "green";
       return { order: { id: o.id, order_number: o.order_number, product_name: o.product_name, status: o.status, priority: o.priority, deadline: o.deadline }, stages: list, worstColor, counts };
@@ -84,13 +90,13 @@ export default function OtkPage() {
 
   const counts = useMemo(() => {
     const c = { red: 0, yellow: 0, green: 0 };
-    stages.filter((s) => s.qc_required).forEach((s) => { c[otkColor(s)]++; });
+    stages.filter((s) => s.qc_required).forEach((s) => { const k = otkColor(s); if (k !== "none") c[k]++; });
     return c;
   }, [stages]);
 
   const ordersCounts = useMemo(() => {
     const sets = { red: new Set<string>(), yellow: new Set<string>(), green: new Set<string>() };
-    stages.forEach((s) => { if (s.qc_required && s.order?.id) sets[otkColor(s)].add(s.order.id); });
+    stages.forEach((s) => { const k = otkColor(s); if (s.qc_required && s.order?.id && k !== "none") sets[k].add(s.order.id); });
     return { red: sets.red.size, yellow: sets.yellow.size, green: sets.green.size };
   }, [stages]);
 
@@ -100,6 +106,17 @@ export default function OtkPage() {
     return true;
   });
 
+
+  /** Admin: yopilgan OTK tekshiruvini qayta ochish (xato bosilgan bo'lsa). */
+  const reopen = async (s: any) => {
+    const { error } = await supabase.from("order_stages").update({ qc_passed: false, otk_checked_at: null }).eq("id", s.id);
+    if (error) { toast.error(error.message); return; }
+    await logAudit(supabase, {
+      actor_id: user?.id, actor_name: currentUserName(user), action: "OTK qayta ochildi",
+      entity: "stage", order_id: s.order_id, stage_id: s.id, details: `${s.order?.order_number} → ${s.name}`,
+    });
+    load();
+  };
 
   const save = async (s: any) => {
     const e = edit[s.id];
@@ -199,7 +216,7 @@ export default function OtkPage() {
                     {o.counts.red > 0 && <Badge className={labelCls.red} variant="outline">🔴 {o.counts.red}</Badge>}
                     {o.counts.yellow > 0 && <Badge className={labelCls.yellow} variant="outline">🟡 {o.counts.yellow}</Badge>}
                     {o.counts.green > 0 && <Badge className={labelCls.green} variant="outline">🟢 {o.counts.green}</Badge>}
-                    {o.worstColor === "none" && <Badge variant="outline" className="text-muted-foreground">OTK bosqichi yo'q</Badge>}
+                    {o.worstColor === "none" && <Badge variant="outline" className="text-muted-foreground">{o.stages.some((x: any) => x.qc_required) ? "🔒 OTK bosqichlari hali boshlanmagan" : "OTK bosqichi yo'q"}</Badge>}
                     <span className="text-muted-foreground">{o.stages.length} {t.otk.stage}</span>
                   </div>
                 </CardContent>
@@ -229,7 +246,8 @@ export default function OtkPage() {
                 const e = edit[s.id] ?? { comment: "", passed: false, dirty: false };
                 const Icon = color === "green" ? CheckCircle2 : color === "yellow" ? AlertCircle : Circle;
                 const iconCls = color === "green" ? "text-status-green" : color === "yellow" ? "text-status-yellow" : color === "red" ? "text-status-red" : "text-muted-foreground";
-                const stageEditable = canEdit && s.qc_required;
+                const stageEditable = canEdit && otkOpen(s);
+                const closedByOtk = s.qc_required && !!s.qc_passed;
                 return (
                   <div key={s.id} className="relative">
                     <Icon className={`h-5 w-5 absolute -left-6 top-3 bg-background ${iconCls}`} />
@@ -242,7 +260,7 @@ export default function OtkPage() {
                           </div>
                           <div className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-semibold ${color === "none" ? "text-muted-foreground" : labelCls[color]}`}>
                             <span className={`h-2 w-2 rounded-full ${dotCls[color]}`} />
-                            {color === "red" ? t.otk.notChecked : color === "yellow" ? t.otk.commentOnly : color === "green" ? t.otk.passed : "OTK talab qilinmaydi"}
+                            {color === "red" ? t.otk.notChecked : color === "yellow" ? t.otk.commentOnly : color === "green" ? `${t.otk.passed} · yopildi` : s.qc_required ? "🔒 Bosqich boshlangach ochiladi" : "OTK talab qilinmaydi"}
                           </div>
                         </div>
                         <div>
@@ -263,6 +281,9 @@ export default function OtkPage() {
                             <Button size="sm" disabled={!e.dirty} onClick={() => save(s)}>
                               <Save className="h-3.5 w-3.5 mr-1" /> {t.otk.save}
                             </Button>
+                          )}
+                          {closedByOtk && hasRole(["admin"]) && (
+                            <Button size="sm" variant="outline" onClick={() => reopen(s)}>Qayta ochish</Button>
                           )}
                         </div>
                         {s.otk_checked_at && (

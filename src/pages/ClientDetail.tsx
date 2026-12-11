@@ -112,7 +112,7 @@ export default function ClientDetail() {
     const st = o.order_stages ?? [];
     if (o.status === "completed") return 100;
     if (!st.length) return 0;
-    const done = st.filter((s: any) => s.status === "completed" && (!s.qc_required || s.qc_passed)).length;
+    const done = st.filter((s: any) => s.status === "completed").length;
     return Math.round((done / st.length) * 100);
   };
   const currentStage = (o: any) => {

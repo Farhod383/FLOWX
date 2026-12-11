@@ -42,7 +42,7 @@ export function sortOrdersByStatusAndDate(orders: any[]): any[] {
 }
 
 /**
- * Check if all stages of an order are completed (and OTK-approved where required).
+ * Check if all stages of an order are completed (OTK tekshiruvi zakaz tugashini to'xtatmaydi).
  * If so and order.status !== 'completed', auto-update.
  * Returns true if status was changed.
  */
@@ -53,7 +53,7 @@ export async function recalcOrderStatus(orderId: string, currentStatus?: string)
     .eq("order_id", orderId);
   if (!stages || stages.length === 0) return false;
   const allDone = stages.every(
-    (s: any) => s.status === "completed" && (!s.qc_required || s.qc_passed === true)
+    (s: any) => s.status === "completed"
   );
   if (!allDone) return false;
   if (currentStatus === "completed") return false;
@@ -78,9 +78,8 @@ export async function recalcOrdersBatch(
     const stages = o.order_stages ?? [];
     if (!stages.length) continue;
     if (o.status === "completed") continue;
-    const allDone = stages.every(
-      (s: any) => s.status === "completed" && (!s.qc_required || s.qc_passed === true)
-    );
+    // Hamma bosqich tugagan bo'lsa zakaz tugaydi — OTK tekshiruvi kutilmaydi (u alohida yopiladi)
+    const allDone = stages.every((s: any) => s.status === "completed");
     if (allDone) toComplete.push(o.id);
   }
   if (toComplete.length === 0) return new Set();

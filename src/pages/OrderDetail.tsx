@@ -171,12 +171,13 @@ export default function OrderDetail() {
   };
 
   const finishStage = async (stage: StageRow) => {
-    if (stage.qc_required && !stage.qc_passed) { toast.error("Sifat nazorati tasdiqlamagan"); return; }
+    // OTK tekshirmagan bo'lsa ham bosqichni tugatish mumkin — OTK keyin alohida tekshiradi
     const startedTs = stage.started_at ? new Date(stage.started_at).getTime() : null;
     const finishedTs = Date.now();
     const durationMin = startedTs ? Math.round((finishedTs - startedTs) / 60000) : 0;
     await supabase.from("order_stages").update({ status: "completed", finished_at: new Date(finishedTs).toISOString() }).eq("id", stage.id);
-    if (!stage.qc_required) runDailyAuto(autoTasksOnStageDone({ orderId: order!.id, stageId: stage.id }));
+    runDailyAuto(autoTasksOnStageDone({ orderId: order!.id, stageId: stage.id }));
+    if (stage.qc_required && !stage.qc_passed) toast.info("Bosqich tugatildi. OTK tekshiruvi hali ochiq — OTK bo'limi tekshiradi.");
     await logAudit(supabase, { actor_id: user?.id, actor_name: currentUserName(user), action: "Bosqich tugatildi", entity: "stage", order_id: order!.id, stage_id: stage.id, details: `${stage.name} · ishchi: ${(stage as any).worker_name ?? "—"} · davomiyligi: ${fmtDuration(durationMin)}` });
     await notify({
       type: "stage_finished",
@@ -186,9 +187,9 @@ export default function OrderDetail() {
       entity: "stage", entity_id: stage.id,
       sender_id: user?.id, sender_name: currentUserName(user),
     });
-    // Re-fetch fresh stage state, then evaluate completion (all completed + OTK approved where required).
-    const { data: fresh } = await supabase.from("order_stages").select("status, qc_required, qc_passed").eq("order_id", order!.id);
-    const allDone = (fresh ?? []).length > 0 && (fresh ?? []).every((x: any) => x.status === "completed" && (!x.qc_required || x.qc_passed === true));
+    // Re-fetch fresh stage state, then evaluate completion (hamma bosqich tugagan — OTK kutilmaydi).
+    const { data: fresh } = await supabase.from("order_stages").select("status").eq("order_id", order!.id);
+    const allDone = (fresh ?? []).length > 0 && (fresh ?? []).every((x: any) => x.status === "completed");
     if (allDone) {
       await supabase.from("orders").update({ status: "completed" }).eq("id", order!.id).neq("status", "completed");
       await logAudit(supabase, { actor_id: user?.id, actor_name: currentUserName(user), action: "Zakaz tugatildi", entity: "order", order_id: order!.id, details: order!.order_number });
@@ -236,8 +237,9 @@ export default function OrderDetail() {
   const daysLeft = Math.ceil((dl.getTime() - today.getTime()) / 86400000);
   const startedAt = stages[0]?.started_at;
 
-  const otkColor = (s: any): "red" | "yellow" | "green" => {
+  const otkColor = (s: any): "red" | "yellow" | "green" | "none" => {
     if (s.qc_passed) return "green";
+    if (s.status === "pending") return "none";
     if (s.otk_comment && s.otk_comment.trim()) return "yellow";
     return "red";
   };
@@ -501,6 +503,7 @@ export default function OrderDetail() {
                             <Badge variant="outline" className={`border ${
                               color === "green" ? "border-status-green/40 text-status-green bg-status-green/10" :
                               color === "yellow" ? "border-status-yellow/40 text-status-yellow bg-status-yellow/10" :
+                              color === "none" ? "text-muted-foreground" :
                               "border-status-red/40 text-status-red bg-status-red/10"
                             }`}><ShieldCheck className="h-3 w-3 mr-1" />OTK</Badge>
                           )}
@@ -536,7 +539,7 @@ export default function OrderDetail() {
                         <div><div className="text-muted-foreground">Haqiqiy vaqt</div><div className="font-medium">{actualTxt}</div></div>
                         <div className="col-span-2"><div className="text-muted-foreground">Xodimlar</div><div className="font-medium">{(s as any).worker_name || "—"}</div></div>
                         {s.qc_required && (
-                          <div><div className="text-muted-foreground">OTK</div><div className="font-medium">{s.qc_passed ? "Tasdiqlangan" : "Kutilmoqda"}{(s as any).otk_checked_at ? ` · ${fmtDateTime24((s as any).otk_checked_at)}` : ""}</div></div>
+                          <div><div className="text-muted-foreground">OTK</div><div className="font-medium">{s.qc_passed ? "Tekshirildi ✓" : s.status === "pending" ? "Bosqich boshlangach ochiladi" : "Tekshiruv ochiq"}{(s as any).otk_checked_at ? ` · ${fmtDateTime24((s as any).otk_checked_at)}` : ""}</div></div>
                         )}
                       </div>
                       {(notifsByStage[s.id]?.length ?? 0) > 0 && (
