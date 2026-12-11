@@ -659,7 +659,7 @@ export default function BusinessTripsPage() {
               />
             </div>
             <div className="sm:col-span-2">
-              <Label>Tizim foydalanuvchisi (xodim o'z safarini ko'rishi uchun)</Label>
+              <Label>Tizim foydalanuvchisi — xodim o'z safarini ko'rishi va hisobotni o'zi yopishi uchun (ixtiyoriy)</Label>
               <SearchableSelect
                 options={profiles.map((p) => ({ value: p.id, label: p.full_name || p.email || p.id, hint: p.email ?? undefined }))}
                 value={fUserId} onChange={setFUserId} placeholder="Tanlanmagan" clearLabel="Tanlanmagan"
