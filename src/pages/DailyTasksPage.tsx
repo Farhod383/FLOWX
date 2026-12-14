@@ -25,7 +25,7 @@ import { createReloader } from "@/lib/realtimeReload";
 
 type Status = "in_progress" | "closed" | "cancelled";
 interface Task {
-  id: string; task_date: string; employee_id: string; order_id: string;
+  id: string; task_date: string; employee_id: string; order_id: string | null; work_type: string | null;
   assigned_by: string | null; assigned_by_name: string | null;
   task_title: string; description: string | null; progress: number;
   status: Status; created_at: string; closed_at: string | null;
@@ -38,6 +38,9 @@ const STATUS_CLS: Record<Status, string> = {
   closed: "bg-status-green/20 text-status-green-ink border-status-green/50",
   cancelled: "bg-muted text-muted-foreground",
 };
+
+/** Zakazga doir bo'lmagan ish turlari. */
+const WORK_TYPES = ["Tozalash / tartib", "Yuk tushirish-ortish", "Uskuna ta'miri", "Sklad ishlari", "Xo'jalik / qurilish", "Boshqa"];
 
 const todayTashkent = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
 const shiftDate = (d: string, n: number) => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -56,7 +59,7 @@ export default function DailyTasksPage() {
   const [profiles, setProfiles] = useState<Record<string, string>>({});
   const [q, setQ] = useState("");
   const [newOpen, setNewOpen] = useState(false);
-  const [form, setForm] = useState({ employee_ids: [] as string[], order_id: "", task_title: "", description: "", progress: 0 });
+  const [form, setForm] = useState({ employee_ids: [] as string[], order_id: "", task_title: "", description: "", progress: 0, kind: "order" as "order" | "other", work_type: WORK_TYPES[0] });
   const [detail, setDetail] = useState<Task | null>(null);
   const [prog, setProg] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -105,14 +108,14 @@ export default function DailyTasksPage() {
     const te = empMap[t.employee_id];
     if (te && (shift !== "all" || dep || pos) && !matchesEmployee({ ...te, work_shift: shiftOf(te) }, { shift, department: dep, position: pos, q: "" })) return false;
     if (q.trim() && badgeIds.has(t.employee_id)) return true;
-    if (orderMap[t.order_id] && !isDailyTaskOrderVisible(orderMap[t.order_id])) return false;
+    if (t.order_id && orderMap[t.order_id] && !isDailyTaskOrderVisible(orderMap[t.order_id])) return false;
     if (!q.trim()) return true;
-    const o = orderMap[t.order_id];
-    const hay = [empMap[t.employee_id]?.full_name, localize(empMap[t.employee_id]?.full_name), o?.order_number, o?.product_name, t.task_title, STATUS_LABEL[t.status]].filter(Boolean).join(" ");
+    const o = t.order_id ? orderMap[t.order_id] : undefined;
+    const hay = [empMap[t.employee_id]?.full_name, localize(empMap[t.employee_id]?.full_name), o?.order_number, o?.product_name, t.work_type, t.task_title, STATUS_LABEL[t.status]].filter(Boolean).join(" ");
     return matchesAcrossScripts(hay, q);
   }).sort((a, b) => {
     // Zakaz raqami bo'yicha (SEL0116, SEL0117, ...); zakazsiz topshiriqlar oxirida
-    const na = orderMap[a.order_id]?.order_number, nb = orderMap[b.order_id]?.order_number;
+    const na = a.order_id ? orderMap[a.order_id]?.order_number : undefined, nb = b.order_id ? orderMap[b.order_id]?.order_number : undefined;
     if (!na || !nb) return (na ? 0 : 1) - (nb ? 0 : 1);
     return compareOrderNumbers(na, nb);
   });
@@ -135,28 +138,32 @@ export default function DailyTasksPage() {
   const dayWord = date === todayTashkent() ? "Bugun" : fmtDateG(date);
 
   const create = async () => {
-    if (!form.employee_ids.length || !form.order_id || !form.task_title.trim()) { toast.error("Xodim, zakaz va topshiriqni to'ldiring"); return; }
+    const isOrder = form.kind === "order";
+    if (!form.employee_ids.length || (isOrder && !form.order_id) || !form.task_title.trim()) {
+      toast.error(isOrder ? "Xodim, zakaz va topshiriqni to'ldiring" : "Xodim va topshiriqni to'ldiring"); return;
+    }
     if (date > todayTashkent()) { toast.error("Kelajak sanaga topshiriq berib bo'lmaydi."); return; }
     const ids = form.employee_ids.filter((id) => !isHardBlocked(id));
     if (!ids.length) { toast.error("Tanlangan xodimlar qulflangan: shu kunga ish berilgan yoki ochiq topshirig'i yopilmagan."); return; }
     setSaving(true);
-    const o = orderMap[form.order_id];
+    const o = isOrder ? orderMap[form.order_id] : undefined;
     let ok = 0; let last: any = null;
     for (const id of ids) {
       const { data, error } = await supabase.from("daily_tasks").insert({
-        task_date: date, employee_id: id, order_id: form.order_id,
+        task_date: date, employee_id: id, order_id: isOrder ? form.order_id : null,
+        work_type: isOrder ? null : form.work_type,
         task_title: form.task_title.trim(), description: form.description.trim() || null,
         progress: Math.max(0, Math.min(100, Math.round(form.progress))),
         assigned_by_name: user ? profiles[user.id] ?? currentUserName(user) : null,
       } as any).select().single();
       if (error) { toast.error(`${localize(empMap[id]?.full_name)}: ` + (error.message.includes("daily_tasks_one_open") ? "joriy topshiriq hali yopilmagan" : error.message)); continue; }
       ok++; last = data;
-      await supabase.from("audit_log").insert({ actor_id: user?.id, actor_name: profiles[user?.id ?? ""] ?? currentUserName(user), action: "daily_task.create", entity: "daily_task", order_id: form.order_id, details: `${empMap[id]?.full_name} — ${form.task_title}` } as any);
+      await supabase.from("audit_log").insert({ actor_id: user?.id, actor_name: profiles[user?.id ?? ""] ?? currentUserName(user), action: "daily_task.create", entity: "daily_task", order_id: isOrder ? form.order_id : null, details: `${empMap[id]?.full_name} — ${isOrder ? "" : `[${form.work_type}] `}${form.task_title}` } as any);
     }
     setSaving(false);
     if (ok) {
-      toast.success(`${ok} ta xodimga topshiriq berildi${o ? ` (#${o.order_number})` : ""}`);
-      setNewOpen(false); setForm({ employee_ids: [], order_id: "", task_title: "", description: "", progress: 0 });
+      toast.success(`${ok} ta xodimga topshiriq berildi${o ? ` (#${o.order_number})` : ` (${form.work_type})`}`);
+      setNewOpen(false); setForm({ employee_ids: [], order_id: "", task_title: "", description: "", progress: 0, kind: form.kind, work_type: form.work_type });
       if (ok === 1 && last) { setDetail(last); setProg(last.progress); }
     }
     load();
@@ -261,12 +268,12 @@ export default function DailyTasksPage() {
             <div className="font-semibold">Ochiq qolgan topshiriqlar ({openTasks.length})</div>
             <div className="space-y-1">
               {openTasks.map((t) => {
-                const e = empMap[t.employee_id]; const o = orderMap[t.order_id];
+                const e = empMap[t.employee_id]; const o = t.order_id ? orderMap[t.order_id] : undefined;
                 return (
                   <div key={t.id} className="flex flex-wrap items-center gap-2 text-sm cursor-pointer hover:bg-muted/40 rounded px-2 py-1" onClick={() => { setDetail(t); setProg(t.progress); }}>
                     <span className="text-muted-foreground">{fmtDateG(t.task_date)}</span>
                     <span className="font-medium">{localize(e?.full_name) || "—"}</span>
-                    <span className="text-muted-foreground">{o ? `#${o.order_number}` : "—"}</span>
+                    <span className="text-muted-foreground">{o ? `#${o.order_number}` : t.work_type ? `🧰 ${t.work_type}` : "—"}</span>
                     <span className="flex-1 min-w-[120px]">{t.task_title}</span>
                     <span className="text-muted-foreground">{t.progress}%</span>
                     <Badge variant="outline" className={STATUS_CLS.in_progress}>{STATUS_LABEL.in_progress}</Badge>
@@ -281,14 +288,14 @@ export default function DailyTasksPage() {
       <div className="space-y-2">
         {filtered.length === 0 && <Card><CardContent className="p-6 text-center text-muted-foreground">Bu kun uchun topshiriq yo'q</CardContent></Card>}
         {filtered.map((t, i) => {
-          const e = empMap[t.employee_id]; const o = orderMap[t.order_id];
+          const e = empMap[t.employee_id]; const o = t.order_id ? orderMap[t.order_id] : undefined;
           return (
             <Card key={t.id} className="cursor-pointer hover:bg-muted/40" onClick={() => { setDetail(t); setProg(t.progress); }}>
               <CardContent className="p-3 flex flex-wrap items-center gap-3">
                 <span className="text-muted-foreground w-6">{i + 1}.</span>
                 <div className="min-w-[180px] flex-1">
                   <div className="font-semibold">{localize(e?.full_name) || "—"}</div>
-                  <div className="text-xs text-muted-foreground">{o ? `#${o.order_number} · ${o.product_name}` : "—"}</div>
+                  <div className="text-xs text-muted-foreground">{o ? `#${o.order_number} · ${o.product_name}` : t.work_type ? `🧰 Zakazsiz: ${t.work_type}` : "—"}</div>
                 </div>
                 <div className="flex-1 min-w-[160px]">{t.task_title}</div>
                 <div className="w-40">
@@ -333,10 +340,28 @@ export default function DailyTasksPage() {
                 })}
               </div>
             </div>
-            <div><Label>Zakaz *</Label><SearchableSelect value={form.order_id} onChange={(v) => setForm({ ...form, order_id: v })} placeholder="Zakazni tanlang" options={orderOptions} /></div>
-            <div><Label>Ish / topshiriq *</Label><Input value={form.task_title} onChange={(e) => setForm({ ...form, task_title: e.target.value })} placeholder="Masalan: Chizma chizish" /></div>
-            <div><Label>Izoh</Label><Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
-            <div><Label>Boshlang'ich foiz</Label><Input type="number" min={0} max={100} value={form.progress} onChange={(e) => setForm({ ...form, progress: Number(e.target.value) })} /></div>
+            <div className="grid grid-cols-2 gap-2">
+              {([["order", "📦 Zakazga doir"], ["other", "🧰 Zakazga doir emas"]] as const).map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setForm({ ...form, kind: k })}
+                  className={`rounded-md border p-2 text-sm ${form.kind === k ? "border-primary bg-primary/10 font-semibold" : "hover:bg-muted"}`}>{l}</button>
+              ))}
+            </div>
+            {form.kind === "order" ? (
+              <div><Label>Zakaz *</Label><SearchableSelect value={form.order_id} onChange={(v) => setForm({ ...form, order_id: v })} placeholder="Zakazni tanlang" options={orderOptions} /></div>
+            ) : (
+              <div>
+                <Label>Ish turi *</Label>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {WORK_TYPES.map((w) => (
+                    <button key={w} type="button" onClick={() => setForm({ ...form, work_type: w })}
+                      className={`rounded-full border px-3 py-1 text-sm ${form.work_type === w ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}>{w}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div><Label>Ish / topshiriq *</Label><Input value={form.task_title} onChange={(e) => setForm({ ...form, task_title: e.target.value })} placeholder={form.kind === "order" ? "Masalan: Chizma chizish" : "Masalan: Sexni tozalash, metall tushirish"} /></div>
+            <div><Label>Izoh (ixtiyoriy)</Label><Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
+            <div><Label>Boshlang'ich foiz (ixtiyoriy)</Label><Input type="number" min={0} max={100} value={form.progress} onChange={(e) => setForm({ ...form, progress: Number(e.target.value) })} /></div>
             {date > todayTashkent() && <p className="text-sm text-destructive">Kelajak sanaga topshiriq berib bo'lmaydi.</p>}
             <Button className="w-full" disabled={saving || date > todayTashkent() || !form.employee_ids.length} onClick={create}>Topshiriq berish</Button>
           </div>
@@ -346,14 +371,20 @@ export default function DailyTasksPage() {
       <Dialog open={!!detail} onOpenChange={(v) => !v && setDetail(null)}>
         <DialogContent>
           {detail && (() => {
-            const e = empMap[detail.employee_id]; const o = orderMap[detail.order_id];
+            const e = empMap[detail.employee_id]; const o = detail.order_id ? orderMap[detail.order_id] : undefined;
             return (
               <>
                 <DialogHeader><DialogTitle>Topshiriq</DialogTitle></DialogHeader>
                 <div className="grid grid-cols-[120px_1fr] gap-y-1.5 text-sm">
                   <span className="text-muted-foreground">Ishchi:</span><span className="font-semibold">{localize(e?.full_name)}</span>
-                  <span className="text-muted-foreground">Zakaz:</span><span>{o ? `#${o.order_number}` : "—"}</span>
-                  <span className="text-muted-foreground">Mahsulot:</span><span>{o?.product_name ?? "—"}</span>
+                  {detail.order_id ? (
+                    <>
+                      <span className="text-muted-foreground">Zakaz:</span><span>{o ? `#${o.order_number}` : "—"}</span>
+                      <span className="text-muted-foreground">Mahsulot:</span><span>{o?.product_name ?? "—"}</span>
+                    </>
+                  ) : (
+                    <><span className="text-muted-foreground">Ish turi:</span><span>🧰 {detail.work_type ?? "Zakazga doir emas"}</span></>
+                  )}
                   <span className="text-muted-foreground">Bajarishi kerak:</span><span className="font-semibold">{detail.task_title}</span>
                   {detail.description && <><span className="text-muted-foreground">Izoh:</span><span>{detail.description}</span></>}
                   <span className="text-muted-foreground">Sana:</span><span>{fmtDateG(detail.task_date)}</span>

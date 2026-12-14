@@ -13,7 +13,7 @@ export const nameKey = (s: string | null | undefined) =>
   (s ?? "").toLowerCase().replace(/[’‘ʻʼ`´]/g, "'").replace(/\s+/g, " ").trim();
 
 type Emp = { id: string; full_name: string; status?: string | null; department?: string | null; position?: string | null };
-type OpenTask = { id: string; employee_id: string; order_id: string };
+type OpenTask = { id: string; employee_id: string; order_id: string | null };
 
 /** Ism bo'yicha xodim (faol, kunlik topshiriqqa mos), alias bo'lsa asosiy yozuv. */
 export function resolveWorkers(names: string[], employees: Emp[], aliases: Map<string, string>) {

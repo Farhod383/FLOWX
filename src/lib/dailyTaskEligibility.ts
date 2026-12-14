@@ -7,6 +7,8 @@ const EXCLUDED = [
   "marketing", "маркетинг", "sotuv", "менеджер по продаж", "inspektor", "инспектор",
   "ta'minot", "taminot", "snab", "снаб", "qorovul", "охран", "сторож",
   "otk", "отк", "sifat nazorat", "контроль качества", "технический контрол",
+  // Ofis xodimlari (rahbariyat, moliya, savdo) — kunlik topshiriq ishlab chiqarish uchun
+  "ofis", "офис", "office", "direktor", "директор", "moliya", "финанс", "oxrana", "kassir", "кассир", "yurist", "юрист",
 ];
 const WORD_KEYS = new Set(["hr", "otk", "отк"]);
 

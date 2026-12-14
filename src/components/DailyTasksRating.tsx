@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { computeRating, type StatTask } from "@/lib/dailyTaskStats";
 import DateInput from "@/components/DateInput";
 
-interface Row extends StatTask { id: string; task_title: string; order_id: string }
+interface Row extends StatTask { id: string; task_title: string; order_id: string | null; work_type?: string | null }
 
 const today = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
 const shift = (d: string, n: number) => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -29,7 +29,7 @@ export default function DailyTasksRating({ empMap, orderMap }: { empMap: Record<
   }, [mode, from, to]);
 
   useEffect(() => {
-    supabase.from("daily_tasks").select("id,employee_id,progress,status,task_date,task_title,order_id")
+    supabase.from("daily_tasks").select("id,employee_id,progress,status,task_date,task_title,order_id,work_type")
       .gte("task_date", range[0]).lte("task_date", range[1]).order("task_date").limit(10000)
       .then(({ data }) => setRows((data as any) ?? []));
   }, [range[0], range[1]]);
@@ -80,7 +80,7 @@ export default function DailyTasksRating({ empMap, orderMap }: { empMap: Record<
               {full.map((r) => (
                 <tr key={r.id} className="border-t">
                   <td className="p-2">{fmt(r.task_date)}</td><td className="p-2">{name(r.employee_id)}</td>
-                  <td className="p-2">{orderMap[r.order_id] ? `#${orderMap[r.order_id].order_number}` : "—"}</td><td className="p-2">{r.task_title}</td>
+                  <td className="p-2">{r.order_id && orderMap[r.order_id] ? `#${orderMap[r.order_id].order_number}` : r.work_type ? `🧰 ${r.work_type}` : "—"}</td><td className="p-2">{r.task_title}</td>
                 </tr>
               ))}
             </tbody>

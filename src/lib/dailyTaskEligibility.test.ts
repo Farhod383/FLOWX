@@ -28,3 +28,12 @@ describe("isDailyTaskOrderVisible", () => {
   it("shows pending orders", () => expect(vis({ status: "pending" })).toBe(true));
   it("shows in-progress orders again after reopening", () => expect(vis({ status: "in_progress" })).toBe(true));
 });
+
+it2("excludes office staff (department ofis, directors, finance, guards)", () => {
+  expect2(elig2({ status: "active", department: "ofis", position: "Sotuv menejeri" })).toBe(false);
+  expect2(elig2({ status: "active", department: "ofis", position: "Direktor" })).toBe(false);
+  expect2(elig2({ status: "active", department: "", position: "Moliya direktori" })).toBe(false);
+  expect2(elig2({ status: "active", department: "", position: "Oxrana" })).toBe(false);
+  expect2(elig2({ status: "active", department: "", position: "Kanstruktor" })).toBe(true);
+  expect2(elig2({ status: "active", department: "zavod", position: "Payvandchi" })).toBe(true);
+});

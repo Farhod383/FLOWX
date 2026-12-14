@@ -1309,12 +1309,13 @@ export type Database = {
           description: string | null
           employee_id: string
           id: string
-          order_id: string
+          order_id: string | null
           progress: number
           status: string
           task_date: string
           task_title: string
           updated_at: string
+          work_type: string | null
         }
         Insert: {
           assigned_by?: string | null
@@ -1324,7 +1325,7 @@ export type Database = {
           description?: string | null
           employee_id: string
           id?: string
-          order_id: string
+          order_id?: string | null
           progress?: number
           status?: string
           task_date?: string
