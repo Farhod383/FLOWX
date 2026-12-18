@@ -687,6 +687,27 @@
       "when": 1795602319480,
       "tag": "0097_order_production_seq",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1795602320480,
+      "tag": "0098_badge_print_all",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1795602321480,
+      "tag": "0099_trips_remont_report",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1795602322480,
+      "tag": "0100_daily_tasks_non_order",
+      "breakpoints": true
     }
   ]
 }
