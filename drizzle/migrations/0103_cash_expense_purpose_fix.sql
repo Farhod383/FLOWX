@@ -23,3 +23,9 @@ INSERT INTO public.entity_audit(entity, entity_id, action, old_value, new_value,
 SELECT 'cash_expenses', id, 'purpose_fix', jsonb_build_object('purpose', purpose), jsonb_build_object('purpose', 'supply2', 'reason', reason), auth.uid()
 FROM public.cash_expenses WHERE id = '2aab981f-33ad-423a-89be-8be5c4bfb705' AND purpose IS DISTINCT FROM 'supply2';
 UPDATE public.cash_expenses SET reason = reason WHERE id = '2aab981f-33ad-423a-89be-8be5c4bfb705';  -- «Ta`minot 2 Shovkat» → trigger supply2
+
+-- 26.10 «Gidravlika shlank mikserga Shovkat aka» 590 000 so'm — Shovkatga (Ta'minot 2) berilgan, 1-da turgan edi.
+INSERT INTO public.entity_audit(entity, entity_id, action, old_value, new_value, actor_id)
+SELECT 'cash_expenses', id, 'purpose_fix', jsonb_build_object('purpose', purpose, 'reason', reason), jsonb_build_object('purpose', 'supply2', 'reason', 'Ta''minot 2'), auth.uid()
+FROM public.cash_expenses WHERE id = '37d56d95-be25-41c5-b953-ed9d577c69a2' AND purpose IS DISTINCT FROM 'supply2';
+UPDATE public.cash_expenses SET reason = 'Ta''minot 2' WHERE id = '37d56d95-be25-41c5-b953-ed9d577c69a2';
