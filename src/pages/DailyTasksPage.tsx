@@ -75,7 +75,6 @@ export default function DailyTasksPage() {
   // Davomat botida shu kuni bejigi skanerlanganlar (0101). null — hali kelmadi yoki bot ulanmagan.
   const [scanned, setScanned] = useState<Set<string> | null>(null);
   const [scanErr, setScanErr] = useState("");
-  const [onlyScanned, setOnlyScanned] = useState(true);
 
   const load = async () => {
     const [{ data: t }, { data: o }] = await Promise.all([
@@ -201,10 +200,11 @@ export default function DailyTasksPage() {
   };
 
   const orderOptions = sortOrdersByNumber(orders.filter(isDailyTaskOrderVisible)).map((o) => ({ value: o.id, label: `#${o.order_number} — ${o.product_name}` }));
-  const eligible = filterByBotScan(employees.filter((e) => isDailyTaskEligible(e) && !aliasIds.has(e.id)), scanned, onlyScanned).map((e: any) => ({ ...e, work_shift: shiftOf(e) }));
+  const eligible = employees.filter((e) => isDailyTaskEligible(e) && !aliasIds.has(e.id)).map((e: any) => ({ ...e, work_shift: shiftOf(e) }));
   const departments = [...new Set(eligible.map((e) => e.department).filter(Boolean))].sort() as string[];
   const positionsFor = (d: string) => [...new Set(eligible.filter((e) => !d || e.department === d).map((e) => e.position).filter(Boolean))].sort() as string[];
-  const formCandidates = eligible.filter((e) => matchesEmployee(e, { shift: fShift, department: fDep, position: fPos, q: fQ, badgeIds: fBadge }, localize));
+  // Yangi topshiriqda faqat shu sanada davomat botida bejigi skanerlanganlar (0101).
+  const formCandidates = filterByBotScan(eligible, scanned, true).filter((e) => matchesEmployee(e, { shift: fShift, department: fDep, position: fPos, q: fQ, badgeIds: fBadge }, localize));
   const shiftGroups = groupEmployees(eligible.filter((e) => matchesEmployee(e, { shift, department: dep, position: pos, q, badgeIds }, localize)));
   const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 
@@ -227,16 +227,7 @@ export default function DailyTasksPage() {
         </div>
         <select aria-label="Bo'lim" className={sel} value={dep} onChange={(e) => { setDep(e.target.value); setPos(""); }}><option value="">Barcha bo'limlar</option>{departments.map((d) => <option key={d}>{d}</option>)}</select>
         <select aria-label="Lavozim" className={sel} value={pos} onChange={(e) => setPos(e.target.value)}><option value="">Barcha lavozimlar</option>{positionsFor(dep).map((d) => <option key={d}>{d}</option>)}</select>
-        <label className="flex items-center gap-1.5 text-sm cursor-pointer select-none">
-          <input type="checkbox" checked={onlyScanned} onChange={(e) => setOnlyScanned(e.target.checked)} />
-          Faqat botda bejigi skanerlanganlar{onlyScanned && scanned ? ` (${eligible.length})` : ""}
-        </label>
       </div>
-      {onlyScanned && scanErr && (
-        <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-          Davomat botidan skanlar olinmadi, shuning uchun hamma xodim ko'rsatilyapti ({scanErr.includes("not_configured") ? "bot ERP ga ulanmagan" : scanErr}).
-        </p>
-      )}
 
       {view === "rating" ? <DailyTasksRating empMap={empMap} orderMap={orderMap} /> : view === "shifts" ? (
         <div className="space-y-3">
@@ -346,6 +337,10 @@ export default function DailyTasksPage() {
             <div data-required>
               <div className="flex items-center justify-between"><Label>Xodimlar * ({form.employee_ids.length} tanlandi)</Label>
                 <Button type="button" variant="ghost" size="sm" onClick={() => setForm({ ...form, employee_ids: formCandidates.filter((e) => !isHardBlocked(e.id)).map((e) => e.id) })}>Barchasini tanlash</Button></div>
+              <p className={`text-xs mb-1 ${scanErr ? "text-amber-700" : "text-muted-foreground"}`}>
+                {scanErr ? `Davomat botidan skanlar olinmadi, hamma xodim ko'rsatilyapti (${scanErr.includes("not_configured") ? "bot ERP ga ulanmagan" : scanErr}).`
+                  : scanned ? `Faqat ${fmtDate(date)} da botda bejigi skanerlanganlar: ${filterByBotScan(eligible, scanned, true).length} kishi.` : "Davomat yuklanmoqda…"}
+              </p>
               <Input placeholder="Qidiruv: ism yoki MCT kodi" value={fQ} onChange={(e) => setFQ(e.target.value)} />
               <div className="max-h-56 overflow-y-auto border rounded-md mt-1 divide-y">
                 {formCandidates.length === 0 && <div className="p-3 text-sm text-muted-foreground">Xodim topilmadi</div>}
