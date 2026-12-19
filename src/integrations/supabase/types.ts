@@ -316,6 +316,7 @@ export type Database = {
           recipient_id: string | null
           recipient_name: string | null
           salary_kind: string | null
+          salary_period: string | null
           total_uzs: number
         }
         Insert: {
@@ -334,6 +335,7 @@ export type Database = {
           recipient_id?: string | null
           recipient_name?: string | null
           salary_kind?: string | null
+          salary_period?: string | null
           total_uzs?: number
         }
         Update: {
@@ -352,6 +354,7 @@ export type Database = {
           recipient_id?: string | null
           recipient_name?: string | null
           salary_kind?: string | null
+          salary_period?: string | null
           total_uzs?: number
         }
         Relationships: [
