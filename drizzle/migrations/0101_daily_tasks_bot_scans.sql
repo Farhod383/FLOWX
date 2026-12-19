@@ -23,7 +23,7 @@ BEGIN
     ARRAY[extensions.http_header('apikey', k), extensions.http_header('Authorization', 'Bearer ' || k)],
     'application/json', jsonb_build_object('_day', _day)::text)::extensions.http_request);
   IF r.status <> 200 THEN RAISE EXCEPTION 'davomat_bot_http_%', r.status; END IF;
-  SELECT coalesce(array_agg(DISTINCT public.normalize_employee_badge(x #>> '{}')), '{}')
+  SELECT coalesce(array_agg(DISTINCT public.normalize_employee_badge(coalesce(x->>'davomat_kelgan_kodlar', x #>> '{}'))), '{}')
     INTO codes FROM jsonb_array_elements(r.content::jsonb) x;
   RETURN QUERY
     SELECT e.id FROM public.employees e
