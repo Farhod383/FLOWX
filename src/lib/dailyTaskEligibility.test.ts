@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isDailyTaskEligible as ok } from "./dailyTaskEligibility";
+import { isDailyTaskEligible as ok, filterByBotScan } from "./dailyTaskEligibility";
 
 describe("isDailyTaskEligible", () => {
   it("keeps active production staff", () => {
@@ -36,4 +36,18 @@ it2("excludes office staff (department ofis, directors, finance, guards)", () =>
   expect2(elig2({ status: "active", department: "", position: "Oxrana" })).toBe(false);
   expect2(elig2({ status: "active", department: "", position: "Kanstruktor" })).toBe(true);
   expect2(elig2({ status: "active", department: "zavod", position: "Payvandchi" })).toBe(true);
+});
+
+describe("filterByBotScan", () => {
+  const list = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  it("faqat skanerlanganlarni qoldiradi", () => {
+    expect(filterByBotScan(list, new Set(["a", "c"]), true).map((e) => e.id)).toEqual(["a", "c"]);
+  });
+  it("hech kim skanerlanmagan bo'lsa bo'sh", () => {
+    expect(filterByBotScan(list, new Set(), true)).toEqual([]);
+  });
+  it("ro'yxat kelmagan yoki filtr o'chirilgan bo'lsa hammasi", () => {
+    expect(filterByBotScan(list, null, true)).toHaveLength(3);
+    expect(filterByBotScan(list, new Set(["a"]), false)).toHaveLength(3);
+  });
 });
