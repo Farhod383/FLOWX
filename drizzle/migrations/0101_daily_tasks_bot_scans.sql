@@ -1,9 +1,10 @@
 -- 0101: Kunlik topshiriqlarda faqat o'sha kuni davomat botida bejigi skanerlangan xodimlar.
 -- Bot skanlari botning alohida Supabase loyihasida (davomat_events, «at» = Toshkent vaqti).
--- ERP ularni sinxron http kengaytmasi bilan o'qiydi; manzil va service_role kaliti Vault'da:
+-- Bot bazasida public.davomat_kelgan_kodlar(_day date) RETURNS SETOF text (faqat kodlar, anon'ga ochiq).
+-- ERP uni sinxron http kengaytmasi bilan chaqiradi; manzil va bot anon kaliti Vault'da:
 --   select vault.create_secret('https://<bot-loyiha>.supabase.co', 'davomat_bot_url');
---   select vault.create_secret('<bot service_role kaliti>', 'davomat_bot_key');
--- Kalit hech qachon brauzerga chiqmaydi: funksiya faqat xodim id larini qaytaradi.
+--   select vault.create_secret('<bot anon kaliti>', 'davomat_bot_key');
+-- Funksiya brauzerga faqat xodim id larini qaytaradi.
 CREATE EXTENSION IF NOT EXISTS http WITH SCHEMA extensions;
 
 CREATE OR REPLACE FUNCTION public.daily_task_scanned_employees(_day date)
@@ -17,12 +18,12 @@ BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'not_authenticated'; END IF;
   IF u IS NULL OR k IS NULL THEN RAISE EXCEPTION 'davomat_bot_not_configured'; END IF;
   SELECT * INTO r FROM extensions.http((
-    'GET',
-    u || '/rest/v1/davomat_events?select=code&at=gte.' || _day || 'T00:00:00&at=lt.' || (_day + 1) || 'T00:00:00&limit=10000',
+    'POST',
+    u || '/rest/v1/rpc/davomat_kelgan_kodlar',
     ARRAY[extensions.http_header('apikey', k), extensions.http_header('Authorization', 'Bearer ' || k)],
-    NULL, NULL)::extensions.http_request);
+    'application/json', jsonb_build_object('_day', _day)::text)::extensions.http_request);
   IF r.status <> 200 THEN RAISE EXCEPTION 'davomat_bot_http_%', r.status; END IF;
-  SELECT coalesce(array_agg(DISTINCT public.normalize_employee_badge(x->>'code')), '{}')
+  SELECT coalesce(array_agg(DISTINCT public.normalize_employee_badge(x #>> '{}')), '{}')
     INTO codes FROM jsonb_array_elements(r.content::jsonb) x;
   RETURN QUERY
     SELECT e.id FROM public.employees e
