@@ -10,10 +10,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
-import { Users, Plus, Edit2, Wrench, UserX, UserCheck, Briefcase, CalendarDays, FileDown, FileText, Copy } from "lucide-react";
+import { Users, Plus, Edit2, Wrench, UserX, UserCheck, Briefcase, CalendarDays, FileDown, FileText, Copy, Wallet } from "lucide-react";
 import { exportEmployeesPDF, exportEmployeesDocx } from "@/lib/hrExport";
 
 import VacanciesTab from "@/components/hr/VacanciesTab";
+import PayrollTab from "@/components/hr/PayrollTab";
+import EmployeeDetailDialog from "@/components/kassa/EmployeeDetailDialog";
 import AttendanceCalendarDialog from "@/components/hr/AttendanceCalendarDialog";
 import { useAuth } from "@/auth/AuthContext";
 import { useI18n, useLocalize } from "@/i18n/context";
@@ -103,6 +105,8 @@ export default function HRPage() {
   const canManage = hasRole(["hr", "admin", "cashier"]);
   const canDeactivate = hasRole(["admin", "cashier"]);
   const canExport = hasRole(["hr"]); // admin ham avtomatik kiradi
+  const canSeePay = hasRole(["hr", "admin", "cashier", "chief_accountant", "accountant"]);
+  const [payEmp, setPayEmp] = useState<any | null>(null);
   const [exporting, setExporting] = useState<null | "pdf" | "docx">(null);
 
   const runExport = async (kind: "pdf" | "docx") => {
@@ -127,7 +131,7 @@ export default function HRPage() {
     }
   };
 
-  const [statusFilter, setStatusFilter] = useState<"active" | "inactive" | "all" | "vacancy">("active");
+  const [statusFilter, setStatusFilter] = useState<"active" | "inactive" | "all" | "vacancy" | "payroll">("active");
   const focusEntity = useFocusEntity();
   useEffect(() => {
     if (focusEntity === "employee") setStatusFilter("all");
@@ -325,7 +329,7 @@ export default function HRPage() {
           <p className="text-sm text-muted-foreground">{hr.subtitle ?? "Xodimlar ro'yxati va boshqaruvi"}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-        {canExport && statusFilter !== "vacancy" && (
+        {canExport && statusFilter !== "vacancy" && statusFilter !== "payroll" && (
           <>
             <Button variant="outline" disabled={!!exporting} onClick={() => runExport("pdf")}>
               <FileDown className="h-4 w-4 mr-2" />{exporting === "pdf" ? "Tayyorlanmoqda..." : "PDF eksport"}
@@ -335,7 +339,7 @@ export default function HRPage() {
             </Button>
           </>
         )}
-        {canManage && statusFilter !== "vacancy" && (
+        {canManage && statusFilter !== "vacancy" && statusFilter !== "payroll" && (
 
           <Dialog open={addOpen} onOpenChange={(o) => { setAddOpen(o); if (!o) { setEditId(null); resetForm(); } }}>
             <DialogTrigger asChild><Button><Plus className="h-4 w-4 mr-2" />{hr.add ?? "Xodim qo'shish"}</Button></DialogTrigger>
@@ -404,9 +408,10 @@ export default function HRPage() {
                 <TabsTrigger value="inactive">Bo'shagan</TabsTrigger>
                 <TabsTrigger value="all">Hammasi</TabsTrigger>
                 <TabsTrigger value="vacancy" className="gap-1"><Briefcase className="h-3.5 w-3.5" />Vakansiya</TabsTrigger>
+                {canSeePay && <TabsTrigger value="payroll" className="gap-1"><Wallet className="h-3.5 w-3.5" />Avans / Oylik</TabsTrigger>}
               </TabsList>
             </Tabs>
-            {statusFilter !== "vacancy" && (
+            {statusFilter !== "vacancy" && statusFilter !== "payroll" && (
               <div className="flex items-center gap-2">
                 <Input value={empSearch} onChange={e => setEmpSearch(e.target.value)} placeholder={canManageBadges ? "Ism, familiya yoki shtrix-kod bo‘yicha qidirish..." : "Xodimni ism yoki familiya bo'yicha qidiring..."} className="h-9 w-72 max-w-full" />
                 {newCount > 0 && (
@@ -418,6 +423,8 @@ export default function HRPage() {
           </div>
           {statusFilter === "vacancy" ? (
             <div className="p-3"><VacanciesTab /></div>
+          ) : statusFilter === "payroll" && canSeePay ? (
+            <div className="p-3"><PayrollTab /></div>
           ) : (
           <>
           {canManageBadges && <div className="p-3 flex justify-end"><EmployeeBadgePrint employees={employees.filter(e => badgeSelection.has(e.id) && badgeMap[e.id]).map(e => ({ ...e, badge_code: badgeMap[e.id] ?? "" }))} /></div>}
@@ -488,6 +495,11 @@ export default function HRPage() {
                     {canManage && (
                       <TableCell onClick={(ev) => ev.stopPropagation()}>
                         <div className="flex items-center gap-1">
+                          {canSeePay && (
+                            <Button size="sm" variant="ghost" onClick={() => setPayEmp(e)} title="Avans / oylik tarixi">
+                              <Wallet className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                           <Button size="sm" variant="ghost" onClick={() => setAttEmp({ id: e.id, full_name: e.full_name })} title="Davomat kalendari">
                             <CalendarDays className="h-3.5 w-3.5" />
                           </Button>
@@ -519,6 +531,8 @@ export default function HRPage() {
           )}
         </CardContent>
       </Card>
+
+      <EmployeeDetailDialog employee={payEmp} open={!!payEmp} onOpenChange={(o) => { if (!o) setPayEmp(null); }} />
 
       <AttendanceCalendarDialog
         employee={attEmp}
