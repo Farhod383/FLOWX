@@ -1,5 +1,6 @@
 // Kunlik topshiriq matni → zakaz bosqichi taklifi. Nachalnik qisqa yozadi («Cizmasi», «Butka sepiw», «Obwivkalari»), bosqich nomi esa
 // boshqacha («Chizma chizish», «kraska», «Furgon ichini obshifka qilish»), shuning uchun ish turi bo'yicha solishtiriladi.
+// KINDS bazadagi work_kind (0107) bilan bir xil bo'lsin: taklif topilmasa bosqichni baza aniqlaydi.
 // Bu faqat taklif: foydalanuvchi formada ko'radi va o'zgartira oladi. Bosqichni boshlash/tugatish bazada (0106).
 export interface StageOption { id: string; name: string; stage_order: number; status: string }
 
@@ -14,7 +15,8 @@ const KINDS: [string, RegExp][] = [
   ["ispitaniya", /isp[ie]t/],
   ["svarka", /svark|obvar|payvand/],
   ["zagatovka", /zag[ao]tov|detal/],
-  ["zborka", /[sz]bork|yig'/],
+  ["chistka", /chistka/],
+  ["zborka", /[sz]bork|yig'|ustanov|rezink|zamok/],
 ];
 export const workKind = (s: string) => { const n = norm(s); return KINDS.find(([, re]) => re.test(n))?.[0] ?? null; };
 
