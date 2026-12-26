@@ -27,6 +27,7 @@ import { useEmployees, refreshEmployees } from "@/hooks/useEmployees";
 import { currentUserName, displayUser } from "@/lib/userNames";
 import { useFocusEntity } from "@/notifications/FocusHighlighter";
 import DebtItemsDialog from "@/components/kassa/DebtItemsDialog";
+import AdvancesTab from "@/components/kassa/AdvancesTab";
 import { createReloader } from "@/lib/realtimeReload";
 
 const PAYMENT_TYPES = ["cash", "transfer", "corporate_card"] as const;
@@ -84,7 +85,7 @@ export default function KassaPage() {
   const [mainReset, setMainReset] = useState(0);
   const { employees, allEmployees } = useEmployees({ activeOnly: true });
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<"income" | "expense" | "report" | "debt" | "supply" | "supply2">("income");
+  const [tab, setTab] = useState<"income" | "expense" | "report" | "debt" | "advance" | "supply" | "supply2">("income");
   const focusEntity = useFocusEntity();
   useEffect(() => {
     if (focusEntity === "cash_expense") setTab("expense");
@@ -831,6 +832,9 @@ export default function KassaPage() {
           <Button variant="outline" className={tab === "debt" ? "ring-2 ring-ring" : ""} onClick={() => setTab(tab === "debt" ? "income" : "debt")}>
             <Wallet className="h-4 w-4 mr-1.5" />Qarz
           </Button>
+          <Button variant="outline" className={tab === "advance" ? "ring-2 ring-ring" : ""} onClick={() => setTab(tab === "advance" ? "income" : "advance")}>
+            <Wallet className="h-4 w-4 mr-1.5" />Avans
+          </Button>
           {canManage && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="Boshqa amallar"><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
@@ -1178,6 +1182,10 @@ export default function KassaPage() {
         <ReasonOpsDialog reason={reasonOpen} month={monthLabel(reportMonth)} onClose={() => setReasonOpen(null)}
           rows={reasonOpen ? report.exRows.filter((e) => ((e.reason ?? "—").trim() || "—") === reasonOpen) : []}
           ptLabel={ptLabel} curLine={curLine} fmt={(n) => fmtCash(n)} />
+
+        <TabsContent value="advance" className="space-y-3">
+          <AdvancesTab canManage={canManage} isAdmin={isAdmin} onChanged={() => load()} />
+        </TabsContent>
 
         <TabsContent value="supply" className="space-y-3">
           <SupplyFinancePage canManage={canManage} onGive={() => {
