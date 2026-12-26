@@ -1311,6 +1311,7 @@ export type Database = {
           id: string
           order_id: string | null
           progress: number
+          stage_id: string | null
           status: string
           task_date: string
           task_title: string
@@ -1327,6 +1328,7 @@ export type Database = {
           id?: string
           order_id?: string | null
           progress?: number
+          stage_id?: string | null
           status?: string
           task_date?: string
           task_title: string
@@ -1342,6 +1344,7 @@ export type Database = {
           id?: string
           order_id?: string
           progress?: number
+          stage_id?: string | null
           status?: string
           task_date?: string
           task_title?: string
