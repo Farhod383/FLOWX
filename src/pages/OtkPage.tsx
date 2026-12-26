@@ -122,7 +122,8 @@ export default function OtkPage() {
     const e = edit[s.id];
     const patch: any = { otk_comment: e.comment || null, qc_passed: e.passed };
     if (e.passed) patch.otk_checked_at = new Date().toISOString();
-    const { error } = await supabase.from("order_stages").update(patch).eq("id", s.id);
+    // OTK tasdiqlasa bosqich (va oxirgisi bo'lsa zakaz) bazada avtomatik tugaydi (0106) — yangi holatni qaytarib olamiz
+    const { data: saved, error } = await supabase.from("order_stages").update(patch).eq("id", s.id).select("status, started_at, finished_at, qc_passed, otk_checked_at").single();
     if (error) { toast.error(error.message); return; }
     await logAudit(supabase, {
       actor_id: user?.id, actor_name: currentUserName(user),
@@ -140,12 +141,23 @@ export default function OtkPage() {
       sender_id: user?.id, sender_name: currentUserName(user),
     });
     toast.success(t.otk.save);
+    if (e.passed && s.status !== "completed" && saved?.status === "completed") {
+      toast.info(`«${s.name}» bosqichi avtomatik tugatildi`);
+      const { data: ord } = await supabase.from("orders").select("status").eq("id", s.order_id).maybeSingle();
+      if (ord?.status === "completed" && s.order?.status !== "completed") {
+        toast.info(`Zakaz tugatildi: ${s.order?.order_number}`);
+        await notify({
+          type: "order_completed", title: `Zakaz tugatildi — ${s.order?.order_number}`, body: s.order?.product_name ?? "",
+          link: `/orders/${s.order_id}`, entity: "order", entity_id: s.order_id, sender_id: user?.id, sender_name: currentUserName(user),
+        });
+      }
+    }
     // OTK tasdiqladi → shu ishchilarning shu zakaz bo'yicha kunlik topshirig'i avtomatik yopiladi
     if (e.passed) autoTasksOnStageDone({ orderId: s.order_id, stageId: s.id })
       .then((r) => { const m = describeAuto(r); if (m) toast.info(m, { duration: 8000 }); })
       .catch((err) => toast.warning(`Kunlik topshiriq avtomatik yopilmadi: ${err?.message ?? err}`));
     // Butun ro'yxatni qayta yuklamasdan — faqat shu bosqichni yangilaymiz (pirillamaydi).
-    setStages((prev) => prev.map((x) => (x.id === s.id ? { ...x, ...patch } : x)));
+    setStages((prev) => prev.map((x) => (x.id === s.id ? { ...x, ...patch, ...(saved ?? {}) } : x)));
     setEdit((prev) => ({ ...prev, [s.id]: { ...prev[s.id], dirty: false } }));
   };
 

@@ -22,6 +22,8 @@ import { isDailyTaskEligible, isDailyTaskOrderVisible } from "@/lib/dailyTaskEli
 import { compareOrderNumbers, sortOrdersByNumber } from "@/lib/orderGroups";
 import { matchesEmployee, groupEmployees, SHIFTS, shiftLabel, type ShiftFilter } from "@/lib/dailyTaskShifts";
 import { createReloader } from "@/lib/realtimeReload";
+import { suggestStage, type StageOption } from "@/lib/dailyTaskStage";
+import { notify } from "@/lib/notify";
 
 type Status = "in_progress" | "closed" | "cancelled";
 interface Task {
@@ -60,6 +62,9 @@ export default function DailyTasksPage() {
   const [q, setQ] = useState("");
   const [newOpen, setNewOpen] = useState(false);
   const [form, setForm] = useState({ employee_ids: [] as string[], order_id: "", task_title: "", description: "", progress: 0, kind: "order" as "order" | "other", work_type: WORK_TYPES[0] });
+  // Tanlangan zakaz bosqichlari; stagePick: undefined — avtomatik taklif, "" — bosqichsiz, aks holda qo'lda tanlangan
+  const [stages, setStages] = useState<StageOption[]>([]);
+  const [stagePick, setStagePick] = useState<string | undefined>(undefined);
   const [detail, setDetail] = useState<Task | null>(null);
   const [prog, setProg] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -95,6 +100,16 @@ export default function DailyTasksPage() {
     return () => { reload.cancel(); supabase.removeChannel(ch); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date]);
+
+  useEffect(() => {
+    let alive = true;
+    setStages([]); setStagePick(undefined);
+    if (newOpen && form.order_id) supabase.from("order_stages").select("id,name,stage_order,status").eq("order_id", form.order_id).order("stage_order")
+      .then(({ data }) => { if (alive) setStages((data as any) ?? []); });
+    return () => { alive = false; };
+  }, [form.order_id, newOpen]);
+  const openStages = stages.filter((s) => s.status !== "completed");
+  const stageId = stagePick ?? suggestStage(form.task_title, stages)?.id ?? "";
 
   useEffect(() => { resolveBadge(q, setBadgeIds); }, [q]);
   useEffect(() => { resolveBadge(fQ, setFBadge); }, [fQ]);
@@ -147,11 +162,13 @@ export default function DailyTasksPage() {
     if (!ids.length) { toast.error("Tanlangan xodimlar qulflangan: shu kunga ish berilgan yoki ochiq topshirig'i yopilmagan."); return; }
     setSaving(true);
     const o = isOrder ? orderMap[form.order_id] : undefined;
+    const stage = isOrder ? openStages.find((s) => s.id === stageId) : undefined;
     let ok = 0; let last: any = null;
     for (const id of ids) {
       const { data, error } = await supabase.from("daily_tasks").insert({
         task_date: date, employee_id: id, order_id: isOrder ? form.order_id : null,
         work_type: isOrder ? null : form.work_type,
+        ...(stage ? { stage_id: stage.id } : {}), // 0106: baza bosqich va zakazni o'zi boshlaydi
         task_title: form.task_title.trim(), description: form.description.trim() || null,
         progress: Math.max(0, Math.min(100, Math.round(form.progress))),
         assigned_by_name: user ? profiles[user.id] ?? currentUserName(user) : null,
@@ -163,6 +180,13 @@ export default function DailyTasksPage() {
     setSaving(false);
     if (ok) {
       toast.success(`${ok} ta xodimga topshiriq berildi${o ? ` (#${o.order_number})` : ` (${form.work_type})`}`);
+      if (stage && stage.status === "pending" && o) {
+        toast.info(`#${o.order_number}: «${stage.name}» bosqichi avtomatik boshlandi`);
+        void notify({
+          type: "stage_started", title: `Bosqich boshlandi — ${o.order_number}`, body: `${stage.name} · kunlik topshiriq`,
+          link: `/orders/${o.id}`, entity: "stage", entity_id: stage.id, sender_id: user?.id, sender_name: currentUserName(user),
+        });
+      }
       setNewOpen(false); setForm({ employee_ids: [], order_id: "", task_title: "", description: "", progress: 0, kind: form.kind, work_type: form.work_type });
       if (ok === 1 && last) { setDetail(last); setProg(last.progress); }
     }
@@ -360,6 +384,18 @@ export default function DailyTasksPage() {
               </div>
             )}
             <div><Label>Ish / topshiriq *</Label><Input value={form.task_title} onChange={(e) => setForm({ ...form, task_title: e.target.value })} placeholder={form.kind === "order" ? "Masalan: Chizma chizish" : "Masalan: Sexni tozalash, metall tushirish"} /></div>
+            {form.kind === "order" && form.order_id && (
+              <div>
+                <Label htmlFor="dt-stage">Zakaz bosqichi</Label>
+                <select id="dt-stage" className={sel + " w-full"} value={stageId} onChange={(e) => setStagePick(e.target.value)}>
+                  <option value="">Bosqichga bog'lanmasin</option>
+                  {openStages.map((s) => <option key={s.id} value={s.id}>{s.stage_order}. {s.name.trim()}{s.status === "in_progress" ? " (jarayonda)" : ""}</option>)}
+                </select>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {stageId ? "Topshiriq berilganda shu bosqich zakazda avtomatik boshlanadi, OTK tasdiqlaganda tugaydi." : "Bosqich tanlanmasa, zakazdagi jarayon avtomatik boshlanmaydi."}
+                </p>
+              </div>
+            )}
             <div><Label>Izoh (ixtiyoriy)</Label><Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
             <div><Label>Boshlang'ich foiz (ixtiyoriy)</Label><Input type="number" min={0} max={100} value={form.progress} onChange={(e) => setForm({ ...form, progress: Number(e.target.value) })} /></div>
             {date > todayTashkent() && <p className="text-sm text-destructive">Kelajak sanaga topshiriq berib bo'lmaydi.</p>}
