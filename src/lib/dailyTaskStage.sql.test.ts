@@ -2,6 +2,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { workKind } from "./dailyTaskStage";
 import { beforeEach, describe, expect, it } from "vitest";
 
 const STUB = `
@@ -15,7 +16,7 @@ CREATE TABLE public.user_roles (user_id uuid, role public.app_role);
 CREATE FUNCTION public.has_role(_user_id uuid, _role public.app_role) RETURNS boolean LANGUAGE sql STABLE AS
   $$ SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _user_id AND role = _role) $$;
 CREATE TABLE public.profiles (id uuid, full_name text);
-CREATE TABLE public.employees (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), full_name text, status text);
+CREATE TABLE public.employees (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), full_name text, status text, position text);
 CREATE TABLE public.daily_task_employee_aliases (alias_id uuid, canonical_id uuid);
 CREATE TABLE public.orders (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_number text, status public.order_status NOT NULL DEFAULT 'pending', updated_at timestamptz DEFAULT now());
 CREATE TABLE public.order_stages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_id uuid REFERENCES public.orders(id), name text, stage_order int,
@@ -48,6 +49,8 @@ beforeEach(async () => {
   await db.exec(readFileSync(resolve(__dirname, "../../supabase/migrations/20260606074319_8ab56907-f576-4a09-92a8-0f2947d0ea74.sql"), "utf8"));
   await db.exec(mig("0106_daily_task_stage_auto.sql"));
   await db.exec(mig("0106_daily_task_stage_auto.sql")); // qayta qo'llash xavfsiz
+  await db.exec(mig("0107_daily_task_stage_infer.sql"));
+  await db.exec(mig("0107_daily_task_stage_infer.sql"));
   for (const [r, id] of Object.entries(U)) await db.query("INSERT INTO user_roles VALUES ($1, $2::app_role)", [id, r]);
   order = (await db.query<any>("INSERT INTO orders(order_number) VALUES ('SEL0136') RETURNING id")).rows[0].id;
   const st = async (n: string, i: number, w: string | null) => (await db.query<any>("INSERT INTO order_stages(order_id,name,stage_order,worker_name) VALUES ($1,$2,$3,$4) RETURNING id", [order, n, i, w])).rows[0].id;
@@ -67,9 +70,7 @@ describe("0106 kunlik topshiriq ↔ bosqich", () => {
     expect(await orderStatus()).toBe("in_progress");
     expect(await as("admin", "SELECT 1 FROM audit_log WHERE action='Bosqich boshlandi'")).toHaveLength(1);
   });
-  it("bosqichsiz topshiriq zakazga tegmaydi; begona bosqich rad etiladi", async () => {
-    await task("manager", ali, null);
-    expect(await orderStatus()).toBe("pending");
+  it("begona bosqich rad etiladi", async () => {
     const o2 = (await as("admin", "INSERT INTO orders(order_number) VALUES ('X') RETURNING id"))[0].id;
     await expect(as("manager", "INSERT INTO daily_tasks(employee_id, order_id, task_title, stage_id) VALUES ($1,$2,'Ish',$3)", [vali, o2, s1])).rejects.toThrow(/tegishli emas/);
   });
@@ -102,5 +103,33 @@ describe("0106 kunlik topshiriq ↔ bosqich", () => {
     await task("manager", ali, s1);
     await expect(as("otk", "UPDATE order_stages SET status='completed' WHERE id=$1", [s1])).rejects.toThrow(/Nachalnik/);
     await expect(pass(s1, true, "manager")).rejects.toThrow(/OTK/);
+  });
+  const give = async (title: string, emp = ali) => (await as("manager", "INSERT INTO daily_tasks(employee_id, order_id, task_title) VALUES ($1,$2,$3) RETURNING stage_id", [emp, order, title]))[0].stage_id;
+  it("bosqich yuborilmasa matndan aniqlanadi va boshlanadi", async () => {
+    expect(await give("Tom obvarka")).toBe(s2);
+    expect((await stage(s2)).status).toBe("in_progress"); expect((await stage(s1)).status).toBe("pending");
+    expect(await orderStatus()).toBe("in_progress");
+  });
+  it("matn mos kelmasa: tayinlangan xodim, keyin lavozim, keyin birinchi bosqich", async () => {
+    expect(await give("Yon tomonlari", ali)).toBe(s1);
+    await db.query("UPDATE employees SET position='Payvandchi' WHERE id=$1", [vali]);
+    expect(await give("110", vali)).toBe(s2);
+    const x = (await db.query<any>("INSERT INTO employees(full_name,status) VALUES ('Yangi','active') RETURNING id")).rows[0].id;
+    expect(await give("Supurgi", x)).toBe(s1);
+  });
+  it("ish turi bosqichi tugagan bo'lsa boshqasi boshlanmaydi; zakazsiz topshiriq bog'lanmaydi", async () => {
+    await as("admin", "UPDATE order_stages SET status='completed' WHERE id=$1", [s1]);
+    expect(await give("Sborkasi")).toBeNull(); expect((await stage(s2)).status).toBe("pending");
+    expect((await as("manager", "INSERT INTO daily_tasks(employee_id, work_type, task_title) VALUES ($1,'Boshqa','Tozalash') RETURNING stage_id", [vali]))[0].stage_id).toBeNull();
+  });
+  it("avval ochilgan topshiriqlar ham bosqichni boshlaydi", async () => {
+    await db.exec("ALTER TABLE daily_tasks DISABLE TRIGGER trg_zz_daily_tasks_fill_stage");
+    await give("Obvarkasi"); expect((await stage(s2)).status).toBe("pending");
+    await db.exec(mig("0107_daily_task_stage_infer.sql"));
+    expect((await stage(s2)).status).toBe("in_progress");
+  });
+  it("ish turi TS va SQL da bir xil", async () => {
+    for (const t of ["Cizmasi", "Butka sepiw", "Obwivkalari germetika", "Tom obvarka", "Detallari", "Sborkasi", "Ewik ustanovka", "Suv bilan ispitaniya", "Gabarit chiroqlari", "Yon tomonlari", "Yig’iw", "Osviweniya", "Zacistka"])
+      expect([t, (await db.query<any>("SELECT work_kind($1) k", [t])).rows[0].k]).toEqual([t, workKind(t)]);
   });
 });

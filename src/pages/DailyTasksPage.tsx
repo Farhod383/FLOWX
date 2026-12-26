@@ -62,7 +62,7 @@ export default function DailyTasksPage() {
   const [q, setQ] = useState("");
   const [newOpen, setNewOpen] = useState(false);
   const [form, setForm] = useState({ employee_ids: [] as string[], order_id: "", task_title: "", description: "", progress: 0, kind: "order" as "order" | "other", work_type: WORK_TYPES[0] });
-  // Tanlangan zakaz bosqichlari; stagePick: undefined — avtomatik taklif, "" — bosqichsiz, aks holda qo'lda tanlangan
+  // Tanlangan zakaz bosqichlari; stagePick: undefined — avtomatik taklif, "" — baza aniqlaydi (0107), aks holda qo'lda tanlangan
   const [stages, setStages] = useState<StageOption[]>([]);
   const [stagePick, setStagePick] = useState<string | undefined>(undefined);
   const [detail, setDetail] = useState<Task | null>(null);
@@ -388,11 +388,11 @@ export default function DailyTasksPage() {
               <div>
                 <Label htmlFor="dt-stage">Zakaz bosqichi</Label>
                 <select id="dt-stage" className={sel + " w-full"} value={stageId} onChange={(e) => setStagePick(e.target.value)}>
-                  <option value="">Bosqichga bog'lanmasin</option>
+                  <option value="">Avtomatik aniqlansin</option>
                   {openStages.map((s) => <option key={s.id} value={s.id}>{s.stage_order}. {s.name.trim()}{s.status === "in_progress" ? " (jarayonda)" : ""}</option>)}
                 </select>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {stageId ? "Topshiriq berilganda shu bosqich zakazda avtomatik boshlanadi, OTK tasdiqlaganda tugaydi." : "Bosqich tanlanmasa, zakazdagi jarayon avtomatik boshlanmaydi."}
+                  {stageId ? "Topshiriq berilganda shu bosqich zakazda avtomatik boshlanadi, OTK tasdiqlaganda tugaydi." : "Bosqich xodimning ishi va lavozimiga qarab o'zi aniqlanadi va avtomatik boshlanadi."}
                 </p>
               </div>
             )}
