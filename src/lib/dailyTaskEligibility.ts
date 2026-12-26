@@ -24,3 +24,12 @@ export function isDailyTaskEligible(e: { status?: string | null; department?: st
 export function isDailyTaskOrderVisible(o: { status?: string | null } | null | undefined): boolean {
   return !!o && o.status !== "completed" && o.status !== "cancelled";
 }
+
+/**
+ * Davomat botida o'sha kuni bejigi skanerlanganlar (0101 daily_task_scanned_employees).
+ * scanned === null — ro'yxat hali kelmagan yoki bot ulanmagan: hech kim yashirilmaydi.
+ */
+export function filterByBotScan<T extends { id: string }>(list: T[], scanned: Set<string> | null, onlyScanned: boolean): T[] {
+  if (!onlyScanned || !scanned) return list;
+  return list.filter((e) => scanned.has(e.id));
+}
