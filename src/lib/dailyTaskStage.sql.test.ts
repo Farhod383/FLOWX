@@ -22,6 +22,7 @@ CREATE TABLE public.orders (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order
 CREATE TABLE public.order_stages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_id uuid REFERENCES public.orders(id), name text, stage_order int,
   status public.stage_status NOT NULL DEFAULT 'pending', worker_id uuid, worker_name text, started_at timestamptz, finished_at timestamptz,
   qc_required boolean DEFAULT true, qc_passed boolean, otk_comment text, otk_checked_at timestamptz);
+CREATE TABLE public.entity_audit (id uuid DEFAULT gen_random_uuid(), entity text, entity_id uuid, action text, old_value jsonb, actor_name text);
 CREATE TABLE public.audit_log (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), actor_id uuid, actor_name text, action text NOT NULL, entity text, order_id uuid, stage_id uuid, details text);
 `;
 const mig = (f: string) => readFileSync(resolve(__dirname, "../../drizzle/migrations/" + f), "utf8");
@@ -110,7 +111,10 @@ describe("0106 kunlik topshiriq ↔ bosqich", () => {
     expect((await stage(s2)).status).toBe("in_progress"); expect((await stage(s1)).status).toBe("pending");
     expect(await orderStatus()).toBe("in_progress");
   });
-  it("matn mos kelmasa: tayinlangan xodim, keyin lavozim, keyin birinchi bosqich", async () => {
+  it("matn mos kelmasa: tayinlangan xodim, keyin lavozim, keyin jarayondagi bosqich; aks holda faqat zakaz", async () => {
+    const y = (await db.query<any>("INSERT INTO employees(full_name,status) VALUES ('Boyoqchi','active') RETURNING id")).rows[0].id;
+    expect(await give("Butka sepiw", y)).toBeNull(); // kraska bosqichi yo'q
+    expect(await orderStatus()).toBe("in_progress"); expect((await stage(s1)).status).toBe("pending");
     expect(await give("Yon tomonlari", ali)).toBe(s1);
     await db.query("UPDATE employees SET position='Payvandchi' WHERE id=$1", [vali]);
     expect(await give("110", vali)).toBe(s2);
@@ -127,6 +131,24 @@ describe("0106 kunlik topshiriq ↔ bosqich", () => {
     await give("Obvarkasi"); expect((await stage(s2)).status).toBe("pending");
     await db.exec(mig("0107_daily_task_stage_infer.sql"));
     expect((await stage(s2)).status).toBe("in_progress");
+  });
+  it("zakazda chistka/svarka bosqichi bo'lmasa yaqini olinadi", async () => {
+    expect(await give("Zacistka")).toBe(s2);
+    await db.query("DELETE FROM daily_tasks"); await db.query("DELETE FROM order_stages WHERE id=$1", [s2]);
+    expect(await give("Obvarkasi")).toBe(s1);
+  });
+  it("oldindan qo'yilgan OTK belgisi boshlanganda olinadi, keyin OTK tasdiqlasa tugaydi", async () => {
+    await as("admin", "UPDATE order_stages SET qc_passed=true, otk_checked_at=now() WHERE id=$1", [s1]);
+    await as("manager", "UPDATE order_stages SET status='in_progress', started_at=now() WHERE id=$1", [s1]);
+    expect(await stage(s1)).toMatchObject({ status: "in_progress", qc_passed: null });
+    await pass(s1); expect((await stage(s1)).status).toBe("completed");
+  });
+  it("avval boshlangan va OTK o'tgan bosqichlar tugatiladi, zakaz ham", async () => {
+    await db.exec("ALTER TABLE order_stages DISABLE TRIGGER USER");
+    await db.query("UPDATE order_stages SET status='in_progress', started_at=now(), qc_passed=true, otk_checked_at=now()");
+    await db.exec("ALTER TABLE order_stages ENABLE TRIGGER USER");
+    await db.exec(mig("0107_daily_task_stage_infer.sql"));
+    expect((await stage(s1)).status).toBe("completed"); expect(await orderStatus()).toBe("completed");
   });
   it("ish turi TS va SQL da bir xil", async () => {
     for (const t of ["Cizmasi", "Butka sepiw", "Obwivkalari germetika", "Tom obvarka", "Detallari", "Sborkasi", "Ewik ustanovka", "Suv bilan ispitaniya", "Gabarit chiroqlari", "Yon tomonlari", "Yig’iw", "Osviweniya", "Zacistka"])

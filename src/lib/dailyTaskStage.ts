@@ -15,7 +15,8 @@ const KINDS: [string, RegExp][] = [
   ["ispitaniya", /isp[ie]t/],
   ["svarka", /svark|obvar|payvand/],
   ["zagatovka", /zag[ao]tov|detal/],
-  ["zborka", /[sz]bork|yig'|ustanov/],
+  ["chistka", /chistka/],
+  ["zborka", /[sz]bork|yig'|ustanov|rezink|zamok/],
 ];
 export const workKind = (s: string) => { const n = norm(s); return KINDS.find(([, re]) => re.test(n))?.[0] ?? null; };
 

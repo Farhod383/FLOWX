@@ -392,7 +392,7 @@ export default function DailyTasksPage() {
                   {openStages.map((s) => <option key={s.id} value={s.id}>{s.stage_order}. {s.name.trim()}{s.status === "in_progress" ? " (jarayonda)" : ""}</option>)}
                 </select>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {stageId ? "Topshiriq berilganda shu bosqich zakazda avtomatik boshlanadi, OTK tasdiqlaganda tugaydi." : "Bosqich xodimning ishi va lavozimiga qarab o'zi aniqlanadi va avtomatik boshlanadi."}
+                  {stageId ? "Topshiriq berilganda shu bosqich zakazda avtomatik boshlanadi, OTK tasdiqlaganda tugaydi." : "Bosqich topshiriq matni va xodim lavozimiga qarab o'zi aniqlanadi va avtomatik boshlanadi."}
                 </p>
               </div>
             )}
