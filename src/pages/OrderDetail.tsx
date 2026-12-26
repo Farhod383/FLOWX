@@ -157,7 +157,7 @@ export default function OrderDetail() {
       order_id: order!.id, stage_id: stage.id,
       details: `${stage.name} · Ishchilar: ${workerStr} · ${fmtDateTime24(startedAtIso)}`,
     });
-    runDailyAuto(autoTasksOnStageStart({ orderId: order!.id, stageName: stage.name, workerNames: workers, actorName: currentUserName(user) }));
+    runDailyAuto(autoTasksOnStageStart({ orderId: order!.id, stageId: stage.id, stageName: stage.name, workerNames: workers, actorName: currentUserName(user) }));
     await notify({
       type: "stage_started",
       title: `Bosqich boshlandi — ${order?.order_number}`,

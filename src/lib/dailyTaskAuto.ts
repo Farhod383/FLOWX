@@ -60,7 +60,7 @@ async function loadPeople(names: string[]) {
 export type AutoResult = { created: string[]; kept: string[]; busy: string[]; missing: string[]; closed: string[] };
 
 /** Bosqich boshlandi → kunlik topshiriq ochiladi. Xato bo'lsa bosqichni to'xtatmaydi. */
-export async function autoTasksOnStageStart(p: { orderId: string; stageName: string; workerNames: string[]; actorName?: string | null }): Promise<AutoResult> {
+export async function autoTasksOnStageStart(p: { orderId: string; stageId: string; stageName: string; workerNames: string[]; actorName?: string | null }): Promise<AutoResult> {
   const res: AutoResult = { created: [], kept: [], busy: [], missing: [], closed: [] };
   const names = p.workerNames.filter(Boolean);
   if (!names.length) return res;
@@ -73,7 +73,7 @@ export async function autoTasksOnStageStart(p: { orderId: string; stageName: str
   res.kept = plan.kept; res.busy = plan.busy;
   for (const w of plan.create) {
     const { error } = await db.from("daily_tasks").insert({
-      employee_id: w.id, order_id: p.orderId, task_title: p.stageName,
+      employee_id: w.id, order_id: p.orderId, stage_id: p.stageId, task_title: p.stageName,
       description: "Avtomatik: nachalnik bosqichni boshladi", assigned_by_name: p.actorName ?? null, progress: 0,
     });
     if (error) res.busy.push(w.name); else res.created.push(w.name);
@@ -91,7 +91,9 @@ export async function autoTasksOnStageDone(p: { orderId: string; stageId: string
   res.missing = missing;
   if (!found.length) return res;
   const { data, error } = await db.from("daily_tasks").update({ status: "closed", progress: 100 })
-    .eq("order_id", p.orderId).eq("status", "in_progress").in("employee_id", found.map((w) => w.id))
+    .eq("order_id", p.orderId).eq("status", "in_progress")
+    .or(`stage_id.is.null,stage_id.eq.${p.stageId}`) // boshqa bosqichga bog'langan topshiriq ochiq qoladi
+    .in("employee_id", found.map((w) => w.id))
     .select("employee_id");
   if (error) throw error;
   const closedIds = new Set(((data ?? []) as any[]).map((r) => r.employee_id));
