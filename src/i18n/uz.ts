@@ -51,6 +51,7 @@ export const uz = {
   },
   priority: { normal: "Oddiy", exception: "Istisno" },
   common: {
+    snow: "Qor effekti",
     save: "Saqlash", cancel: "Bekor qilish", delete: "O'chirish", edit: "Tahrirlash",
     create: "Yaratish", add: "Qo'shish", confirm: "Tasdiqlash", back: "Orqaga",
     search: "Qidirish...", filter: "Filtr", all: "Barchasi", loading: "Yuklanmoqda...",
@@ -425,6 +426,7 @@ export const ru: Translations = {
   status: { pending: "Ожидание", in_progress: "В процессе", completed: "Завершён", delayed: "Просрочен", cancelled: "Отменён", on_time: "В срок", risk: "Риск" },
   priority: { normal: "Обычный", exception: "Исключение" },
   common: {
+    snow: "Снег на экране",
     save: "Сохранить", cancel: "Отмена", delete: "Удалить", edit: "Изменить",
     create: "Создать", add: "Добавить", confirm: "Подтвердить", back: "Назад",
     search: "Поиск...", filter: "Фильтр", all: "Все", loading: "Загрузка...",
@@ -730,6 +732,7 @@ export const uzc: Translations = {
   status: { pending: "Кутилмоқда", in_progress: "Жараёнда", completed: "Тугалланган", delayed: "Кечиккан", cancelled: "Бекор қилинган", on_time: "Муддатида", risk: "Риск" },
   priority: { normal: "Оддий", exception: "Истисно" },
   common: {
+    snow: "Қор эффекти",
     save: "Сақлаш", cancel: "Бекор қилиш", delete: "Ўчириш", edit: "Таҳрирлаш",
     create: "Яратиш", add: "Қўшиш", confirm: "Тасдиқлаш", back: "Орқага",
     search: "Қидириш...", filter: "Фильтр", all: "Барчаси", loading: "Юкланмоқда...",
