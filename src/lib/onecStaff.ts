@@ -1,5 +1,5 @@
 // 1C UNF xodimini ERP xodimiga taklif qilish: imlo farqlarini (Yo'ldashev/Yuldashev, Xusniddin/Husniddin) hisobga oladi.
-export interface OnecPerson { ref: string; name: string }
+export interface OnecPerson { ref: string; name: string; note?: string | null }
 export interface ErpPerson { id: string; name: string; code: string }
 
 export const nameKey = (raw: string) => {

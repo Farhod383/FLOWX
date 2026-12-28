@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { similarity } from "./onecStaff";
 
 const ADMIN = "00000000-0000-0000-0000-00000000000a", WORKER = "00000000-0000-0000-0000-000000000006";
 const KEY = "k".repeat(32);
@@ -22,6 +23,7 @@ CREATE SEQUENCE public.bseq START 200;
 CREATE TABLE public.employees (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), full_name text NOT NULL, position text NOT NULL DEFAULT '',
   department text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'active', hire_date date, badge_code text UNIQUE DEFAULT 'MCT' || lpad(nextval('public.bseq')::text, 5, '0'));
 CREATE TABLE public.entity_audit (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), entity text, entity_id uuid, action text, old_value jsonb, new_value jsonb, actor_id uuid);
+CREATE TABLE public.notifications (type text, title text, body text, link text, entity text, entity_id uuid, recipient_roles text[]);
 CREATE TABLE public.fake_resp (j jsonb, err text);
 CREATE FUNCTION public.onec__q(VARIADIC kv text[]) RETURNS text LANGUAGE sql AS $$ SELECT '' $$;
 CREATE FUNCTION public.onec__get(_e text, _q text) RETURNS bigint LANGUAGE sql AS $$ SELECT 1::bigint $$;
@@ -80,6 +82,42 @@ describe("0108 onec_staff", () => {
     const o = await sync([p("b", "X Y")]);
     expect(o.gone.map((x: any) => x.code)).toEqual(["MCT00014"]);
     expect((await db.query("SELECT 1 FROM employees WHERE status = 'active'")).rows).toHaveLength(2);
+  });
+  it("birinchi olishda hech kim o'zi ochilmaydi; keyingi yangi ishchi bejik oladi va HR'ga xabar boradi", async () => {
+    let o = await sync([p("a", "YO‘LDOSHOV XUSHNUD"), p("c", "AYTMATOV ALIBEK (ВРЕМ)")]);
+    expect(o.onec.map((x: any) => x.ref)).toEqual(["c"]);
+    const rows = [p("a", "YO‘LDOSHOV XUSHNUD"), p("c", "AYTMATOV ALIBEK (ВРЕМ)"), p("n", "KARIMBERDIYEV BOBUR ALISHER O‘G‘LI")];
+    o = await sync(rows);
+    expect(o.onec.map((x: any) => x.ref)).toEqual(["c"]);
+    expect(await ref("Karimberdiyev Bobur")).toBe("n");
+    const m = (await db.query<{ body: string; recipient_roles: string[] }>("SELECT * FROM notifications")).rows;
+    expect(m).toHaveLength(1);
+    expect(m[0].body).toMatch(/MCT\d{5}/);
+    await sync(rows); // takror olishda ikkinchi marta ochilmaydi
+    expect((await db.query("SELECT 1 FROM employees WHERE onec_ref = 'n'")).rows).toHaveLength(1);
+    expect((await db.query("SELECT 1 FROM notifications")).rows).toHaveLength(1);
+  });
+  it("yangi kiritilgan ism mavjudga (bo'shaganga ham) o'xshasa yoki to'liq bo'lmasa HR'ni kutadi; 1C'da tuzatilsa ochiladi", async () => {
+    await sync([p("a", "YO‘LDOSHOV XUSHNUD")]);
+    const o = await sync([p("a", "YO‘LDOSHOV XUSHNUD"), p("t", "TOJIYEV TOLIBJON X"), p("e", "ESKI ODAMJON"), p("q", "QURBANBAYEV (ВРЕМ)")]);
+    const note = Object.fromEntries(o.onec.map((x: any) => [x.ref, x.note]));
+    expect(note.t).toContain("Tojiyev Tolib (MCT00006)");
+    expect(note.e).toContain("MCT00019");
+    expect(note.q).toContain("to'liq");
+    expect((await db.query("SELECT 1 FROM employees")).rows).toHaveLength(3);
+    await sync([p("a", "YO‘LDOSHOV XUSHNUD"), p("t", "TOJIYEV TOLIBJON X"), p("e", "ESKI ODAMJON"), p("q", "QURBANBAYEV SHERALI")]);
+    expect(await ref("Qurbanbayev Sherali")).toBe("q");
+  });
+  it("birdan 10 dan ko'p yangi kelsa hech kim o'zi ochilmaydi", async () => {
+    await sync([p("a", "YO‘LDOSHOV XUSHNUD")]);
+    const names = ["Bobur", "Komil", "Zafar", "Lola", "Jasur", "Timur", "Sevara", "Murod", "Gulnoza", "Farrux", "Diyor"];
+    const o = await sync([p("a", "YO‘LDOSHOV XUSHNUD"), ...names.map((x, i) => p(`n${i}`, `${x}ov${"abcdefghijk"[i].repeat(1)}xz ${x}`))]);
+    expect(o.onec).toHaveLength(11);
+    expect(o.linked).toBe(1);
+  });
+  it("bazadagi o'xshashlik ekrandagisi bilan bir xil", async () => {
+    for (const [a, b] of [["YULDASHEV BILOLXO‘JA SAID", "Yoldashev Bilolxoʻja"], ["MAVZUROV XUSAN", "Mavzurov Xasan"], ["TURABOV XUSNIDDINBEK X", "Turobov Xusniddin"], ["AYTMATOV ALIBEK (ВРЕМ)", "Alibayev Bibit"]])
+      expect(Number((await db.query<{ s: string }>("SELECT onec_staff__sim($1, $2) s", [a, b])).rows[0].s)).toBeCloseTo(similarity(a, b), 6);
   });
   it("ruxsatlar: ishchi ko'ra olmaydi; bot kaliti bo'lmasa yopiq", async () => {
     await as(WORKER);

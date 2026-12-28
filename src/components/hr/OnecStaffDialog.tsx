@@ -57,7 +57,7 @@ export default function OnecStaffDialog() {
       {!!data?.onec.length && <section className="space-y-2">
         <h3 className="font-medium">1C'da bor, ERP'ga bog'lanmagan ({data.onec.length})</h3>
         {data.onec.map((o) => <div key={o.ref} className="flex items-center gap-2 flex-wrap border-b pb-2 text-sm">
-          <span className="flex-1 min-w-48">{o.name}</span>
+          <span className="flex-1 min-w-48">{o.name}{o.note && <span className="block text-xs text-muted-foreground">{o.note}</span>}</span>
           <select aria-label={`${o.name} (ixtiyoriy)`} className="h-9 rounded-md border bg-background px-2 max-w-64" value={chosen(o.ref)} onChange={(e) => setPicked({ ...picked, [o.ref]: e.target.value })}>
             <option value="">ERP xodimini tanlang</option>
             {data.erp.map((e) => <option key={e.id} value={e.id}>{e.name} · {e.code}</option>)}
