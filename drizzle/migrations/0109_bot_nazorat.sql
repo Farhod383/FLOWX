@@ -1,5 +1,6 @@
 -- 0109: Snabjeniye nazorat boti uchun faqat o'qiydigan ma'lumot (jadval yaratilmaydi, hech narsa o'zgarmaydi).
 --   supply — ta'minot so'rovlari: _from dan beri ochilganlar va hali bajarilmaganlarning hammasi.
+--   intake — _from dan beri sklad va metall kirimlari.
 --   users  — ERP foydalanuvchilari va _day kuni (Toshkent) ERP'ga necha marta yozuv kiritgani.
 -- Kalit 0108 dagi bilan bir xil: Vault bot_staff_key.
 
@@ -37,6 +38,14 @@ BEGIN
       LEFT JOIN public.orders o ON o.id = r.order_id
       LEFT JOIN public.profiles p ON p.id = r.created_by
       WHERE r.created_at >= _from::timestamp AT TIME ZONE 'Asia/Tashkent' OR r.status <> 'fulfilled'), '[]'),
+    -- So'rovsiz, to'g'ridan-to'g'ri kirim qilingan tovarlar (metall alohida jadvalda)
+    'intake', coalesce((SELECT jsonb_agg(jsonb_build_object('name', x.name, 'qty', x.qty, 'unit', x.unit, 'created_at', x.at) ORDER BY x.at)
+      FROM (SELECT pr.name, m.quantity AS qty, pr.unit, m.created_at AS at FROM public.stock_movements m JOIN public.products pr ON pr.id = m.product_id
+              WHERE m.direction = 'in' AND m.created_at >= _from::timestamp AT TIME ZONE 'Asia/Tashkent'
+            UNION ALL
+            SELECT concat_ws(' ', ms.metal_type, trim_scale(ms.thickness_mm) || 'mm', trim_scale(ms.width_mm) || 'x' || trim_scale(ms.length_mm)), mm.quantity, 'dona', mm.created_at
+              FROM public.metal_movements mm JOIN public.metal_stock ms ON ms.id = mm.stock_id
+              WHERE mm.direction = 'in' AND mm.created_at >= _from::timestamp AT TIME ZONE 'Asia/Tashkent') x), '[]'),
     'users', coalesce((SELECT jsonb_agg(jsonb_build_object('id', p.id, 'name', p.full_name,
         'roles', (SELECT string_agg(ur.role::text, ', ' ORDER BY ur.role::text) FROM public.user_roles ur WHERE ur.user_id = p.id),
         'acts', coalesce((acts ->> p.id::text)::int, 0)) ORDER BY p.full_name)
