@@ -23,6 +23,7 @@ import { useEmployees, refreshEmployees } from "@/hooks/useEmployees";
 import { currentUserName, displayUser } from "@/lib/userNames";
 import { useFocusEntity } from "@/notifications/FocusHighlighter";
 import { Checkbox } from "@/components/ui/checkbox";
+import OnecStaffDialog from "@/components/hr/OnecStaffDialog";
 import EmployeeBadgePrint from "@/components/hr/EmployeeBadgePrint";
 import { employeeBadgeCode } from "@/lib/employeeBadgeAccess";
 import { createReloader } from "@/lib/realtimeReload";
@@ -335,6 +336,7 @@ export default function HRPage() {
             </Button>
           </>
         )}
+        {canExport && statusFilter !== "vacancy" && <OnecStaffDialog />}
         {canManage && statusFilter !== "vacancy" && (
 
           <Dialog open={addOpen} onOpenChange={(o) => { setAddOpen(o); if (!o) { setEditId(null); resetForm(); } }}>
