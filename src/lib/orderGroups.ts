@@ -59,7 +59,7 @@ export function orderPrefixOf(productName: string | null | undefined): OrderPref
   if (/parm|парм/.test(n)) return "PARM";
   if (/(^|[^\p{L}\p{N}])(kis|кис)([^\p{L}\p{N}]|$)|kislotovoz|кислотовоз/u.test(n)) return "KIS";
   if (/(^|[^\p{L}\p{N}])(asm|асм)([^\p{L}\p{N}]|$)|assenizator|asseniz|ассениз/u.test(n)) return "ASM";
-  if (/(^|[^\p{L}\p{N}])(atz|атз)([^\p{L}\p{N}]|$)|avtotopliv|автотоплив/u.test(n)) return "ATZ";
+  if (/(^|[^\p{L}\p{N}])(atz|атз)([^\p{L}\p{N}]|$)|avtotopliv|автотоплив|benz[oa]v|бензов/u.test(n)) return "ATZ";
   if (/(^|[^\p{L}\p{N}])(pro|про)([^\p{L}\p{N}]|$)|promtovar|промтовар/u.test(n)) return "PRO";
   if (/(^|[^\p{L}\p{N}])(izo|изо)([^\p{L}\p{N}]|$)|izoterm|изотерм/u.test(n)) return "IZO";
   if (/(^|[^\p{L}\p{N}])(mus|мус)([^\p{L}\p{N}]|$)|musravoz|musorovoz|мусоровоз/u.test(n)) return "MUS";
