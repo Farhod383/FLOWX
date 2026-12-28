@@ -18,7 +18,7 @@ import DateInput from "@/components/DateInput";
 import DailyTasksRating from "@/components/DailyTasksRating";
 import { fmtDate as fmtDateG, fmtDateTime24 } from "@/lib/format";
 import { currentUserName, displayUser } from "@/lib/userNames";
-import { isDailyTaskEligible, isDailyTaskOrderVisible } from "@/lib/dailyTaskEligibility";
+import { isDailyTaskEligible, isDailyTaskOrderVisible, filterByBotScan } from "@/lib/dailyTaskEligibility";
 import { compareOrderNumbers, sortOrdersByNumber } from "@/lib/orderGroups";
 import { matchesEmployee, groupEmployees, SHIFTS, shiftLabel, type ShiftFilter } from "@/lib/dailyTaskShifts";
 import { createReloader } from "@/lib/realtimeReload";
@@ -77,6 +77,9 @@ export default function DailyTasksPage() {
   const [fDep, setFDep] = useState(""); const [fPos, setFPos] = useState(""); const [fShift, setFShift] = useState<ShiftFilter>("all"); const [fQ, setFQ] = useState("");
   const [fBadge, setFBadge] = useState<Set<string>>(new Set());
   const [shiftOverride, setShiftOverride] = useState<Record<string, number | null>>({});
+  // Davomat botida shu kuni bejigi skanerlanganlar (0101). null — hali kelmadi yoki bot ulanmagan.
+  const [scanned, setScanned] = useState<Set<string> | null>(null);
+  const [scanErr, setScanErr] = useState("");
 
   const load = async () => {
     const [{ data: t }, { data: o }] = await Promise.all([
@@ -86,6 +89,16 @@ export default function DailyTasksPage() {
     setTasks((t as any) ?? []); setOpenTasks((o as any) ?? []);
   };
   useEffect(() => { load(); }, [date]);
+  useEffect(() => {
+    let alive = true;
+    setScanned(null); setScanErr("");
+    supabase.rpc("daily_task_scanned_employees" as any, { _day: date } as any).then(({ data, error }) => {
+      if (!alive) return;
+      if (error) { setScanErr(error.message); return; }
+      setScanned(new Set(((data as any) ?? []).map((r: any) => (typeof r === "string" ? r : r.daily_task_scanned_employees ?? r.id))));
+    });
+    return () => { alive = false; };
+  }, [date]);
   useEffect(() => {
     supabase.from("orders").select("id,order_number,product_name,status").order("created_at", { ascending: false })
       .then(({ data }) => setOrders((data as any) ?? []));
@@ -214,7 +227,8 @@ export default function DailyTasksPage() {
   const eligible = employees.filter((e) => isDailyTaskEligible(e) && !aliasIds.has(e.id)).map((e: any) => ({ ...e, work_shift: shiftOf(e) }));
   const departments = [...new Set(eligible.map((e) => e.department).filter(Boolean))].sort() as string[];
   const positionsFor = (d: string) => [...new Set(eligible.filter((e) => !d || e.department === d).map((e) => e.position).filter(Boolean))].sort() as string[];
-  const formCandidates = eligible.filter((e) => matchesEmployee(e, { shift: fShift, department: fDep, position: fPos, q: fQ, badgeIds: fBadge }, localize));
+  // Yangi topshiriqda faqat shu sanada davomat botida bejigi skanerlanganlar (0101).
+  const formCandidates = filterByBotScan(eligible, scanned, true).filter((e) => matchesEmployee(e, { shift: fShift, department: fDep, position: fPos, q: fQ, badgeIds: fBadge }, localize));
   const shiftGroups = groupEmployees(eligible.filter((e) => matchesEmployee(e, { shift, department: dep, position: pos, q, badgeIds }, localize)));
   const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 
@@ -347,6 +361,10 @@ export default function DailyTasksPage() {
             <div data-required>
               <div className="flex items-center justify-between"><Label>Xodimlar * ({form.employee_ids.length} tanlandi)</Label>
                 <Button type="button" variant="ghost" size="sm" onClick={() => setForm({ ...form, employee_ids: formCandidates.filter((e) => !isHardBlocked(e.id)).map((e) => e.id) })}>Barchasini tanlash</Button></div>
+              <p className={`text-xs mb-1 ${scanErr ? "text-amber-700" : "text-muted-foreground"}`}>
+                {scanErr ? `Davomat botidan skanlar olinmadi, hamma xodim ko'rsatilyapti (${scanErr.includes("not_configured") ? "bot ERP ga ulanmagan" : scanErr}).`
+                  : scanned ? `Faqat ${fmtDate(date)} da botda bejigi skanerlanganlar: ${filterByBotScan(eligible, scanned, true).length} kishi.` : "Davomat yuklanmoqda…"}
+              </p>
               <Input placeholder="Qidiruv: ism yoki MCT kodi" value={fQ} onChange={(e) => setFQ(e.target.value)} />
               <div className="max-h-56 overflow-y-auto border rounded-md mt-1 divide-y">
                 {formCandidates.length === 0 && <div className="p-3 text-sm text-muted-foreground">Xodim topilmadi</div>}

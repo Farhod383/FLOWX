@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { expensePurpose, kassaFromReason, type ExpenseKassa } from "@/lib/expensePurpose";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureOnline } from "@/components/OnlineGuard";
 import { Card, CardContent } from "@/components/ui/card";
@@ -124,7 +125,7 @@ export default function KassaPage() {
   const [openExp, setOpenExp] = useState(false);
   const [expEditId, setExpEditId] = useState<string | null>(null);
   const [expOrig, setExpOrig] = useState<any>(null);
-  const [expForm, setExpForm] = useState({ amount: 0, reason: "", recipient_id: "", recipient_manual: "", comment: "", currency: "UZS", exchange_rate: 1, payment_type: "cash" as PaymentType, salary_kind: "" as string, salary_period: "", is_supply: false, debt_id: "" });
+  const [expForm, setExpForm] = useState({ amount: 0, reason: "", recipient_id: "", recipient_manual: "", comment: "", currency: "UZS", exchange_rate: 1, payment_type: "cash" as PaymentType, salary_kind: "" as string, salary_period: "", kassa: "" as ExpenseKassa, debt_id: "" });
   const [recipientMode, setRecipientMode] = useState<"employee" | "manual">("employee");
   const [empDetailId, setEmpDetailId] = useState<string | null>(null);
 
@@ -565,7 +566,7 @@ export default function KassaPage() {
     setExpForm({
       amount: left, reason: "Qarz uchun", recipient_id: "", recipient_manual: "",
       comment: `${d.counterparty} — ${d.purpose}`, currency: d.currency ?? "UZS", exchange_rate: (d.currency ?? "UZS") === "UZS" ? 1 : 0,
-      payment_type: "cash", salary_kind: "", salary_period: "", is_supply: false, debt_id: d.id,
+      payment_type: "cash", salary_kind: "", salary_period: "", kassa: "" as ExpenseKassa, debt_id: d.id,
     });
     setTab("expense");
     setOpenExp(true);
@@ -616,7 +617,7 @@ export default function KassaPage() {
       salary_kind: byEmployee && isSalaryKind(expForm.salary_kind) ? expForm.salary_kind : null,
       salary_period: byEmployee && isSalaryKind(expForm.salary_kind) ? periodDate(expForm.salary_period || monthKey(new Date())) : null,
       // Ta'minot bo'limiga ajratilgan pul — Ta'minot moliya sahifasida kirim sifatida ko'rinadi.
-      purpose: expForm.reason.trim().toLowerCase() === "ta'minot" || expForm.is_supply ? "supply" : null,
+      purpose: expensePurpose(expForm.reason, expForm.kassa),
       debt_id: isDebtPay ? expForm.debt_id : null,
     };
     if (expEditId) {
@@ -642,7 +643,7 @@ export default function KassaPage() {
       if (expOrig?.debt_id && payload.debt_id && expOrig.debt_id !== payload.debt_id) await recalcDebt(expOrig.debt_id);
     }
     toast.success(k.saved ?? "Saqlandi");
-    setExpForm({ amount: 0, reason: "", recipient_id: "", recipient_manual: "", comment: "", currency: "UZS", exchange_rate: 1, payment_type: "cash", salary_kind: "", salary_period: "", is_supply: false, debt_id: "" });
+    setExpForm({ amount: 0, reason: "", recipient_id: "", recipient_manual: "", comment: "", currency: "UZS", exchange_rate: 1, payment_type: "cash", salary_kind: "", salary_period: "", kassa: "" as ExpenseKassa, debt_id: "" });
     setRecipientMode("employee");
     setExpEditId(null); setExpOrig(null);
     setOpenExp(false);
@@ -663,7 +664,7 @@ export default function KassaPage() {
       payment_type: normalizePT(e.payment_type),
       salary_kind: (e.salary_kind ?? "") as any,
       salary_period: monthKey(e.salary_period) || (e.salary_kind ? monthKey(e.expense_date) : ""),
-      is_supply: e.purpose === "supply" || e.purpose === "supply2",
+      kassa: (e.purpose === "supply" || e.purpose === "supply2" ? e.purpose : "") as ExpenseKassa,
       debt_id: e.debt_id ?? "",
     });
     setRecipientMode(e.recipient_id ? "employee" : "manual");
@@ -921,7 +922,7 @@ export default function KassaPage() {
             </Dialog>
           )}
           {canManage && (
-            <Dialog open={openExp} onOpenChange={(o) => { setOpenExp(o); if (!o) { setExpEditId(null); setExpOrig(null); setExpForm({ amount: 0, reason: "", recipient_id: "", recipient_manual: "", comment: "", currency: "UZS", exchange_rate: 1, payment_type: "cash", salary_kind: "", salary_period: "", is_supply: false, debt_id: "" }); setRecipientMode("employee"); } }}>
+            <Dialog open={openExp} onOpenChange={(o) => { setOpenExp(o); if (!o) { setExpEditId(null); setExpOrig(null); setExpForm({ amount: 0, reason: "", recipient_id: "", recipient_manual: "", comment: "", currency: "UZS", exchange_rate: 1, payment_type: "cash", salary_kind: "", salary_period: "", kassa: "" as ExpenseKassa, debt_id: "" }); setRecipientMode("employee"); } }}>
               <DialogContent>
                 <DialogHeader><DialogTitle>{expEditId ? "Chiqimni tahrirlash" : "Chiqim qilish"}</DialogTitle></DialogHeader>
                 <div className="space-y-3">
@@ -929,7 +930,8 @@ export default function KassaPage() {
                     <Label>{k.reason ?? "Sabab"}</Label>
                     <Select value={expForm.reason || undefined} onValueChange={(v) => {
                       if (v === "__add__") { setNewReasonOpen(true); return; }
-                      setExpForm({ ...expForm, reason: v, salary_period: expForm.salary_period || (isSalaryReason(v) ? monthKey(new Date()) : "") });
+                      // Sabab o'zgarsa kassa ham qaytadan sababdan olinadi (oldingi «Ta'minot» tanlovi qolib ketmasin).
+                      setExpForm({ ...expForm, reason: v, kassa: kassaFromReason(v), salary_period: expForm.salary_period || (isSalaryReason(v) ? monthKey(new Date()) : "") });
                     }}>
                       <SelectTrigger><SelectValue placeholder="Sababni tanlang" /></SelectTrigger>
                       <SelectContent>
@@ -971,6 +973,15 @@ export default function KassaPage() {
                       <p className="text-xs text-muted-foreground">1C dagi kabi: avans va oylik alohida yoziladi, xodimning «Avans / Oylik» tarixida ko'rinadi.</p>
                     </div>
                   )}
+                  <div>
+                    <Label>Pul qayerga o'tadi</Label>
+                    <select aria-label="Pul qayerga o'tadi" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" disabled={!!kassaFromReason(expForm.reason)}
+                      value={expensePurpose(expForm.reason, expForm.kassa) ?? ""} onChange={(e) => setExpForm({ ...expForm, kassa: e.target.value as ExpenseKassa })}>
+                      <option value="">Oddiy chiqim (hech qaysi kassaga kirim bo'lmaydi)</option>
+                      <option value="supply">Ta'minot kassasiga kirim</option>
+                      <option value="supply2">Ta'minot 2 kassasiga kirim</option>
+                    </select>
+                  </div>
                   <div>
                     <Label htmlFor="expense-comment">Izoh</Label>
                     <Textarea
@@ -1232,7 +1243,7 @@ export default function KassaPage() {
         <TabsContent value="supply" className="space-y-3">
           <SupplyFinancePage canManage={canManage} onGive={() => {
             setExpEditId(null); setExpOrig(null);
-            setExpForm({ amount: 0, reason: "Ta'minot", recipient_id: "", recipient_manual: "", comment: "", currency: "UZS", exchange_rate: 1, payment_type: "cash", salary_kind: "", salary_period: "", is_supply: true, debt_id: "" });
+            setExpForm({ amount: 0, reason: "Ta'minot", recipient_id: "", recipient_manual: "", comment: "", currency: "UZS", exchange_rate: 1, payment_type: "cash", salary_kind: "", salary_period: "", kassa: "supply", debt_id: "" });
             setOpenExp(true);
           }} />
         </TabsContent>
@@ -1240,7 +1251,7 @@ export default function KassaPage() {
         <TabsContent value="supply2" className="space-y-3">
           <SupplyFinancePage kassa="supply2" canManage={canManage} onGive={() => {
             setExpEditId(null); setExpOrig(null);
-            setExpForm({ amount: 0, reason: "Ta'minot 2", recipient_id: "", recipient_manual: "", comment: "", currency: "UZS", exchange_rate: 1, payment_type: "cash", salary_kind: "", salary_period: "", is_supply: true, debt_id: "" });
+            setExpForm({ amount: 0, reason: "Ta'minot 2", recipient_id: "", recipient_manual: "", comment: "", currency: "UZS", exchange_rate: 1, payment_type: "cash", salary_kind: "", salary_period: "", kassa: "supply2", debt_id: "" });
             setOpenExp(true);
           }} />
         </TabsContent>
