@@ -46,7 +46,10 @@ describe("orderPrefixOf", () => {
   it("MIK", () => expect(orderPrefixOf("FAW Tiger 160 MIKSER 6 KUB")).toBe("MIK"));
   it("PARM wins over KMU", () => expect(orderPrefixOf("ПАРМ с кму-5 КАМАЗ")).toBe("PARM"));
   it("KMU", () => expect(orderPrefixOf("KMU-12")).toBe("KMU"));
-  it("KDM default", () => expect(orderPrefixOf("Benzavoz FAW")).toBe("KDM"));
+  it("KDM default", () => expect(orderPrefixOf("FAW Tiger bort")).toBe("KDM"));
+  it("benzovoz is ATZ", () => {
+    for (const n of ["Benzavoz FAW Tiger 160", "Benzovoz 12 kub", "Бензовоз КАМАЗ"]) expect(orderPrefixOf(n)).toBe("ATZ");
+  });
   it("KIS acid tanker", () => expect(orderPrefixOf("Polupritsep Kislotovoz (Oleum) 20 kub")).toBe("KIS"));
   it("ASM sewage tanker", () => expect(orderPrefixOf("Ассенизатор-6куб Faw Tiger V")).toBe("ASM"));
   it("ATZ fuel truck", () => expect(orderPrefixOf("HOWO 6x4 ATZ-20 KUB 2-OTSEK")).toBe("ATZ"));
