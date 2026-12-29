@@ -499,7 +499,7 @@ export default function KassaPage() {
     const { error } = await (supabase.from as any)("cash_expense_reasons").insert({ name, sort_order: 200, created_by: user?.id });
     if (error && !String(error.message).includes("duplicate")) { toast.error(error.message); return; }
     await loadReasons();
-    setExpForm((f) => ({ ...f, reason: name }));
+    setExpForm((f) => ({ ...f, reason: name, kassa: kassaFromReason(name) }));
     setNewReason(""); setNewReasonOpen(false);
     toast.success("Tur qo'shildi");
   };
@@ -871,7 +871,7 @@ export default function KassaPage() {
           incomes={fInc} expenses={fExp} allIncomes={balIncomes} allExpenses={balExpenses}
           month={viewMonth} opening={openingBal} canManage={canManage}
           ptLabel={ptLabel} normalizePT={normalizePT} localize={(s) => localize(s) || ""}
-          onEditIncome={openEditInc} canDelete={isAdmin} onDeleteIncome={(r) => setIncDelete({ ...r, __kind: "in" })} onDeleteExpense={(r) => setIncDelete({ ...r, __kind: "out" })} onEditExpense={openEditExp}
+          onOpenReason={setReasonOpen} onEditIncome={openEditInc} canDelete={isAdmin} onDeleteIncome={(r) => setIncDelete({ ...r, __kind: "in" })} onDeleteExpense={(r) => setIncDelete({ ...r, __kind: "out" })} onEditExpense={openEditExp}
         />
       )}
 
@@ -962,15 +962,19 @@ export default function KassaPage() {
                       </SelectContent>
                     </Select>
                   </div>
-                  <div>
-                    <Label>Pul qayerga o'tadi</Label>
-                    <select aria-label="Pul qayerga o'tadi" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" disabled={!!kassaFromReason(expForm.reason)}
-                      value={expensePurpose(expForm.reason, expForm.kassa) ?? ""} onChange={(e) => setExpForm({ ...expForm, kassa: e.target.value as ExpenseKassa })}>
-                      <option value="">Oddiy chiqim (hech qaysi kassaga kirim bo'lmaydi)</option>
-                      <option value="supply">Ta'minot kassasiga kirim</option>
-                      <option value="supply2">Ta'minot 2 kassasiga kirim</option>
-                    </select>
-                  </div>
+                  {kassaFromReason(expForm.reason) ? (
+                    <p className="text-xs text-muted-foreground">Bu pul {kassaFromReason(expForm.reason) === "supply2" ? "Ta'minot 2" : "Ta'minot"} kassasiga kirim bo'ladi.</p>
+                  ) : expForm.reason && (
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                      Ta'minot kassasiga ham o'tkazish (ixtiyoriy):
+                      <select aria-label="Ta'minot kassasiga ham o'tkazish" className="h-7 rounded-md border border-input bg-background px-1 text-xs"
+                        value={expForm.kassa} onChange={(e) => setExpForm({ ...expForm, kassa: e.target.value as ExpenseKassa })}>
+                        <option value="">—</option>
+                        <option value="supply">Ta'minot</option>
+                        <option value="supply2">Ta'minot 2</option>
+                      </select>
+                    </label>
+                  )}
                   <div>
                     <Label htmlFor="expense-comment">Izoh</Label>
                     <Textarea
@@ -1217,8 +1221,8 @@ export default function KassaPage() {
           </AlertDialog>
         </TabsContent>
 
-        <ReasonOpsDialog reason={reasonOpen} month={monthLabel(reportMonth)} onClose={() => setReasonOpen(null)}
-          rows={reasonOpen ? report.exRows.filter((e) => ((e.reason ?? "—").trim() || "—") === reasonOpen) : []}
+        <ReasonOpsDialog reason={reasonOpen} month={monthLabel(isOverview ? viewMonth : reportMonth)} onClose={() => setReasonOpen(null)}
+          rows={reasonOpen ? (isOverview ? fExp : report.exRows).filter((e) => ((e.reason ?? "—").trim() || "—") === reasonOpen) : []}
           ptLabel={ptLabel} curLine={curLine} fmt={(n) => fmtCash(n)} />
 
         <TabsContent value="supply" className="space-y-3">
