@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { expensePurpose, kassaFromReason, type ExpenseKassa } from "@/lib/expensePurpose";
+import { isCurrencyExchange } from "@/lib/currencyExchange";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureOnline } from "@/components/OnlineGuard";
 import { Card, CardContent } from "@/components/ui/card";
@@ -663,6 +664,19 @@ export default function KassaPage() {
     balIncomes.filter((x: any) => x.currency === cur && (x.payment_type || "cash") === pt && x.id !== excludeIncId).reduce((s: number, x: any) => s + Number(x.amount || 0), 0)
     - balExpenses.filter((x: any) => x.currency === cur && (x.payment_type || "cash") === pt).reduce((s: number, x: any) => s + Number(x.amount || 0), 0);
 
+  // Valyuta almashtirish oddiy Kirim/Chiqim bilan yozilsa bir tomoni unutilib, qoldiq noto'g'ri chiqadi —
+  // shuning uchun kiritilgan ma'lumot bilan ikkala tomonni birga yozadigan oyna ochiladi.
+  const switchToFx = (from: { currency?: string; payment_type?: string; amount?: number; rate?: number; comment?: string }) => {
+    setFx({
+      from_cur: from.currency === "UZS" && Number(from.amount) > 0 ? "UZS" : "USD",
+      from_pt: from.payment_type || "cash", to_pt: "cash",
+      amount: Number(from.amount) > 0 ? String(from.amount) : "",
+      rate: Number(from.rate) > 1 ? String(from.rate) : "",
+      comment: from.comment ?? "",
+    });
+    setOpenFx(true);
+  };
+
   const saveFx = async () => {
     const amount = Number(fx.amount), rate = Number(fx.rate);
     if (!(amount > 0) || !(rate > 0)) { toast.error("Summa va kursni kiriting"); return; }
@@ -684,6 +698,15 @@ export default function KassaPage() {
 
   const saveIncome = async () => {
     if (!incForm.amount || !incForm.source.trim()) { toast.error(k.fillFields ?? "Maydonlarni to'ldiring"); return; }
+    if (!incEditId && isCurrencyExchange(incForm.source)) {
+      // Kirim summasi — olingan valyuta; almashtirish oynasida esa berilgan summa so'raladi.
+      switchToFx({ currency: "USD", rate: incForm.currency === "USD" ? incForm.exchange_rate : 0, comment: incForm.comment });
+      setIncForm({ amount: 0, source: "", payment_type: "cash", comment: "", currency: "UZS", exchange_rate: 1 });
+      setIncFile(null);
+      setOpenInc(false);
+      toast.info("Valyuta almashtirish shu oynada yoziladi: chiqim va kirim birga saqlanadi");
+      return;
+    }
     if (!incEditId && !incForm.comment.trim()) { toast.error("Izoh kiriting"); return; }
     if (incForm.currency !== "UZS" && (!incForm.exchange_rate || incForm.exchange_rate <= 0)) {
       toast.error(k.enterRate ?? "Valyuta kursini kiriting"); return;
@@ -918,6 +941,13 @@ export default function KassaPage() {
                     <Label>{k.reason ?? "Sabab"}</Label>
                     <Select value={expForm.reason || undefined} onValueChange={(v) => {
                       if (v === "__add__") { setNewReasonOpen(true); return; }
+                      if (!expEditId && isCurrencyExchange(v)) {
+                        switchToFx({ ...expForm, rate: expForm.exchange_rate });
+                        setExpForm({ amount: 0, reason: "", recipient_id: "", recipient_manual: "", comment: "", currency: "UZS", exchange_rate: 1, payment_type: "cash", salary_kind: "", kassa: "" as ExpenseKassa, debt_id: "" });
+                        setRecipientMode("employee");
+                        setOpenExp(false);
+                        return;
+                      }
                       // Sabab o'zgarsa kassa ham qaytadan sababdan olinadi (oldingi «Ta'minot» tanlovi qolib ketmasin).
                       setExpForm({ ...expForm, reason: v, kassa: kassaFromReason(v) });
                     }}>
