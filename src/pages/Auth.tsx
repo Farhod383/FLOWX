@@ -8,6 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { SnowEffect } from "@/components/SnowEffect";
+import { isSnowSeason, snowEnabled } from "@/lib/snow";
 import { useI18n } from "@/i18n/context";
 import { toast } from "sonner";
 import { Loader2, Factory, ArrowLeft } from "lucide-react";
@@ -87,8 +89,9 @@ export default function Auth() {
   };
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-2 bg-background">
-      <div className="hidden lg:flex flex-col justify-between p-12 bg-gradient-to-br from-primary via-primary/90 to-primary/70 text-primary-foreground">
+    <div className="relative min-h-screen grid lg:grid-cols-2">
+      {isSnowSeason() && snowEnabled() && <SnowEffect />}
+      <div className="hidden lg:flex flex-col justify-between p-12 bg-background bg-gradient-to-br from-primary via-primary/90 to-primary/70 text-primary-foreground">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-lg bg-primary-foreground/15 flex items-center justify-center">
             <Factory className="h-6 w-6" />
