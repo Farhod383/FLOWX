@@ -963,12 +963,12 @@ export default function KassaPage() {
                     </Select>
                   </div>
                   <div>
-                    <Label>Pul qayerga o'tadi</Label>
-                    <select aria-label="Pul qayerga o'tadi" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" disabled={!!kassaFromReason(expForm.reason)}
+                    <Label>Ta'minot kassasiga ham o'tadimi? (ixtiyoriy)</Label>
+                    <select aria-label="Ta'minot kassasiga ham o'tadimi" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" disabled={!!kassaFromReason(expForm.reason)}
                       value={expensePurpose(expForm.reason, expForm.kassa) ?? ""} onChange={(e) => setExpForm({ ...expForm, kassa: e.target.value as ExpenseKassa })}>
-                      <option value="">Oddiy chiqim (hech qaysi kassaga kirim bo'lmaydi)</option>
-                      <option value="supply">Ta'minot kassasiga kirim</option>
-                      <option value="supply2">Ta'minot 2 kassasiga kirim</option>
+                      <option value="">Yo'q</option>
+                      <option value="supply">Ha, Ta'minot kassasiga</option>
+                      <option value="supply2">Ha, Ta'minot 2 kassasiga</option>
                     </select>
                   </div>
                   <div>
