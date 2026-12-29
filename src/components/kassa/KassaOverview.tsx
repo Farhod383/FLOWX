@@ -32,6 +32,7 @@ interface Props {
   onEditExpense: (r: Row) => void;
   onDeleteExpense: (r: Row) => void;
   canDelete: boolean;
+  onOpenReason: (reason: string) => void;
 }
 
 export default function KassaOverview(p: Props) {
@@ -79,16 +80,18 @@ export default function KassaOverview(p: Props) {
   const ptShort = (pt: string) => (pt === "cash" ? "💵 Naqd" : pt === "corporate_card" ? "💳 Karta" : pt === "transfer" ? "🏦 O'tkazma" : "Boshqa");
 
   const cats = useMemo(() => {
-    const g: Record<string, number> = {};
-    const usd: Record<string, number> = {};
+    // Har bir tur alohida qatorda, valyutalari qo'shilmaydi; tartib va chiziq so'mdagi qiymat bo'yicha.
+    const g: Record<string, { byCur: Record<string, number>; uzs: number; count: number }> = {};
     for (const e of p.expenses) {
       const k = (e.reason ?? "—").trim() || "—";
-      if (cur(e.currency) === "UZS") g[k] = (g[k] || 0) + (Number(e.amount) || 0);
-      else usd[k] = (usd[k] || 0) + (Number(e.amount) || 0);
+      const c = cur(e.currency), v = Number(e.amount) || 0;
+      const row = (g[k] ??= { byCur: {}, uzs: 0, count: 0 });
+      row.byCur[c] = (row.byCur[c] || 0) + v;
+      row.uzs += c === "UZS" ? v : Number(e.total_uzs) || v * (Number(e.exchange_rate) || 1);
+      row.count += 1;
     }
-    const rows = Object.entries(g).map(([name, v]) => ({ name, v })).sort((a, b) => b.v - a.v);
-    const max = rows[0]?.v || 1;
-    return { rows, max, usd: Object.entries(usd).map(([n, v]) => `${n} ${fmtSpace(v)} $`).join(", ") };
+    const rows = Object.entries(g).map(([name, r]) => ({ name, ...r })).sort((a, b) => b.uzs - a.uzs);
+    return { rows, max: rows[0]?.uzs || 1 };
   }, [p.expenses]);
 
   const list = useMemo(() => {
@@ -209,19 +212,20 @@ export default function KassaOverview(p: Props) {
           </div>
           <div className="kassa-card p-4">
             <div className="font-semibold">Chiqimlar qayerga ketdi</div>
-            <div className="kassa-muted text-xs mb-3">{monthTitle} · {money(outSum.UZS || 0, "UZS")}</div>
+            <div className="kassa-muted text-xs mb-3">{monthTitle} · {money(outSum.UZS || 0, "UZS")}{extra(outSum, "") && ` + ${extra(outSum, "")}`} · turi bo'yicha</div>
             <div className="space-y-3">
               {cats.rows.length === 0 && <div className="kassa-muted text-sm">Bu oyda chiqim yo'q</div>}
               {cats.rows.map((c) => (
-                <div key={c.name}>
+                <button type="button" key={c.name} onClick={() => p.onOpenReason(c.name)} title="Shu turdagi chiqimlarni ko'rish" className="block w-full text-left hover:opacity-80">
                   <div className="flex justify-between gap-2 text-sm">
-                    <span className="truncate">{c.name}</span>
-                    <span className="kassa-red tabular-nums font-medium whitespace-nowrap">{money(c.v, "UZS")}</span>
+                    <span className="truncate">{c.name} <span className="kassa-muted text-xs">· {c.count} ta</span></span>
+                    <span className="kassa-red tabular-nums font-medium whitespace-nowrap">
+                      {Object.entries(c.byCur).sort(([a]) => (a === "UZS" ? -1 : 1)).map(([k, v]) => money(v, k)).join(" + ")}
+                    </span>
                   </div>
-                  <div className="kassa-bar"><div style={{ width: mounted ? `${(c.v / cats.max) * 100}%` : 0 }} /></div>
-                </div>
+                  <div className="kassa-bar"><div style={{ width: mounted ? `${(c.uzs / cats.max) * 100}%` : 0 }} /></div>
+                </button>
               ))}
-              {cats.usd && <div className="kassa-muted text-xs">+ Dollarda: {cats.usd}</div>}
             </div>
           </div>
         </div>
