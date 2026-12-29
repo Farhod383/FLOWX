@@ -264,3 +264,5 @@ input, textarea, [contenteditable="true"] {
 @media (max-width: 1200px) { .kassa-grid { grid-template-columns: minmax(0, 1fr) 420px; } }
 @media (max-width: 900px) { .kassa-kpis, .kassa-grid { grid-template-columns: 1fr; } .kassa-v2 .kassa-row-actions { opacity: 1; } }
 .kassa-page-bg { background: hsl(230 33% 97%); }
+/* Qor kontent orqasida yog'adi: sahifa foni uni yopib qo'ymasin (body foni deyarli bir xil) */
+.snow-on .kassa-page-bg { background: transparent; }
